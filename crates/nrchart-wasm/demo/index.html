@@ -1,0 +1,85 @@
+<!doctype html>
+<!--
+From the repository root, build with:
+  wasm-pack build crates/nrchart-wasm --release --target web --out-dir pkg
+In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:8000/demo/.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NRChart Demo</title>
+  <style>
+    body { font: 1rem system-ui, sans-serif; margin: 2rem auto; padding: 0 1rem; max-width: 72rem; }
+    main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 2rem; }
+    label { display: block; margin-bottom: .5rem; }
+    textarea { box-sizing: border-box; width: 100%; min-height: 18rem; padding: .75rem; font: 1rem monospace; }
+    #preview img { display: block; max-width: 100%; height: auto; }
+    #diagnostics { color: #962525; }
+  </style>
+</head>
+<body>
+  <h1>NRChart Demo</h1>
+  <main>
+    <div>
+      <label for="source">Chart source</label>
+      <textarea id="source" spellcheck="false">
+%% NRChart v0.1 example: zodiac wheel with planets in signs
+natal "Example"
+  Sun      23°15' Leo
+  Moon      4°02' Pisces
+  Mercury   1°30' Virgo R
+  Venus    17°48' Cancer
+  Mars     29°59' Scorpio
+  Jupiter   8°00' Gemini
+  Saturn   12°34' Capricorn R
+  Uranus    3°17' Aquarius
+  Neptune  20:05  Pis
+  Pluto    265.67
+</textarea>
+      <div id="diagnostics" aria-live="polite"></div>
+    </div>
+    <div id="preview"></div>
+  </main>
+  <script type="module">
+    import init, { render } from '../pkg/nrchart_wasm.js';
+
+    const source = document.querySelector('#source');
+    const preview = document.querySelector('#preview');
+    const diagnostics = document.querySelector('#diagnostics');
+    const image = new Image(600, 600);
+    image.alt = 'NRChart preview';
+
+    function updatePreview() {
+      diagnostics.replaceChildren();
+      try {
+        const svg = render(source.value);
+        image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        preview.replaceChildren(image);
+      } catch (error) {
+        preview.replaceChildren();
+        if (!Array.isArray(error.diagnostics)) {
+          diagnostics.textContent = error.message;
+          return;
+        }
+
+        const list = document.createElement('ul');
+        for (const { line, column, message } of error.diagnostics) {
+          const item = document.createElement('li');
+          item.textContent = `${line}:${column}: ${message}`;
+          list.append(item);
+        }
+        diagnostics.append(list);
+      }
+    }
+
+    try {
+      await init();
+      source.addEventListener('input', updatePreview);
+      updatePreview();
+    } catch (error) {
+      diagnostics.textContent = error.message;
+    }
+  </script>
+</body>
+</html>

@@ -25,9 +25,3 @@ nrchart-core = { path = "crates/nrchart-core", version = "0.0.0" }
 lto = true
 codegen-units = 1
 strip = true
-
-# Small binaries for the browser / Obsidian bundle.
-[profile.release-wasm]
-inherits = "release"
-opt-level = "z"
-panic = "abort"
