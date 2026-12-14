@@ -4,3 +4,11 @@
 //! ephemeris calculations: positions come from the source text.
 //!
 //! Pipeline: `parse → AST → validate → layout → svg`.
+
+#![warn(missing_docs)]
+
+mod diagnostic;
+mod model;
+
+pub use diagnostic::Diagnostic;
+pub use model::{Body, Chart, Longitude, Placement, Sign};

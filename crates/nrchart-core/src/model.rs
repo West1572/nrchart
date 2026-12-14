@@ -1,0 +1,349 @@
+use std::fmt;
+
+/// A sign of the zodiac.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Sign {
+    /// Aries.
+    Aries,
+    /// Taurus.
+    Taurus,
+    /// Gemini.
+    Gemini,
+    /// Cancer.
+    Cancer,
+    /// Leo.
+    Leo,
+    /// Virgo.
+    Virgo,
+    /// Libra.
+    Libra,
+    /// Scorpio.
+    Scorpio,
+    /// Sagittarius.
+    Sagittarius,
+    /// Capricorn.
+    Capricorn,
+    /// Aquarius.
+    Aquarius,
+    /// Pisces.
+    Pisces,
+}
+
+impl Sign {
+    /// All signs in zodiac order.
+    pub const ALL: [Self; 12] = [
+        Self::Aries,
+        Self::Taurus,
+        Self::Gemini,
+        Self::Cancer,
+        Self::Leo,
+        Self::Virgo,
+        Self::Libra,
+        Self::Scorpio,
+        Self::Sagittarius,
+        Self::Capricorn,
+        Self::Aquarius,
+        Self::Pisces,
+    ];
+
+    /// The zero-based zodiac index, starting at Aries.
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The starting ecliptic longitude of this sign, in degrees.
+    pub fn start_longitude(self) -> f64 {
+        (self.index() * 30) as f64
+    }
+
+    /// The full English name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Aries => "Aries",
+            Self::Taurus => "Taurus",
+            Self::Gemini => "Gemini",
+            Self::Cancer => "Cancer",
+            Self::Leo => "Leo",
+            Self::Virgo => "Virgo",
+            Self::Libra => "Libra",
+            Self::Scorpio => "Scorpio",
+            Self::Sagittarius => "Sagittarius",
+            Self::Capricorn => "Capricorn",
+            Self::Aquarius => "Aquarius",
+            Self::Pisces => "Pisces",
+        }
+    }
+
+    /// The three-letter English abbreviation.
+    pub fn abbr(self) -> &'static str {
+        &self.name()[..3]
+    }
+
+    /// Looks up a sign by its full name or abbreviation, ignoring ASCII case.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|sign| {
+            name.eq_ignore_ascii_case(sign.name()) || name.eq_ignore_ascii_case(sign.abbr())
+        })
+    }
+}
+
+impl fmt::Display for Sign {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// A celestial body supported by NRChart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Body {
+    /// Sun.
+    Sun,
+    /// Moon.
+    Moon,
+    /// Mercury.
+    Mercury,
+    /// Venus.
+    Venus,
+    /// Mars.
+    Mars,
+    /// Jupiter.
+    Jupiter,
+    /// Saturn.
+    Saturn,
+    /// Uranus.
+    Uranus,
+    /// Neptune.
+    Neptune,
+    /// Pluto.
+    Pluto,
+}
+
+impl Body {
+    /// All supported bodies in specification order.
+    pub const ALL: [Self; 10] = [
+        Self::Sun,
+        Self::Moon,
+        Self::Mercury,
+        Self::Venus,
+        Self::Mars,
+        Self::Jupiter,
+        Self::Saturn,
+        Self::Uranus,
+        Self::Neptune,
+        Self::Pluto,
+    ];
+
+    /// The full English name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sun => "Sun",
+            Self::Moon => "Moon",
+            Self::Mercury => "Mercury",
+            Self::Venus => "Venus",
+            Self::Mars => "Mars",
+            Self::Jupiter => "Jupiter",
+            Self::Saturn => "Saturn",
+            Self::Uranus => "Uranus",
+            Self::Neptune => "Neptune",
+            Self::Pluto => "Pluto",
+        }
+    }
+
+    /// Looks up a body by its full name, ignoring ASCII case.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|body| name.eq_ignore_ascii_case(body.name()))
+    }
+}
+
+impl fmt::Display for Body {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+const MINUTES_PER_SIGN: u32 = 30 * 60;
+const MINUTES_PER_CIRCLE: u32 = 12 * MINUTES_PER_SIGN;
+
+/// An ecliptic longitude in degrees, normalized to the interval [0, 360).
+///
+/// Sign, degree, and minute are derived from the same whole arc-minute count.
+/// That count is floored after adding an epsilon of one millionth of an
+/// arc-minute to compensate for floating-point error, then wrapped at 360°.
+/// For example, 29.9999° gives Aries 29°59′, and a longitude within the
+/// epsilon below 360° gives Aries 0°00′.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Longitude(f64);
+
+impl Longitude {
+    /// Normalizes finite degrees into [0, 360). Returns `None` for non-finite input.
+    pub fn from_degrees(degrees: f64) -> Option<Self> {
+        if !degrees.is_finite() {
+            return None;
+        }
+        let normalized = degrees.rem_euclid(360.0);
+        Some(Self(if normalized == 360.0 || normalized == 0.0 {
+            0.0
+        } else {
+            normalized
+        }))
+    }
+
+    /// Constructs a longitude from a sign, degree (0–29), and minute (0–59).
+    ///
+    /// Returns `None` if the degree or minute is out of range.
+    pub fn from_sign(sign: Sign, degree: u8, minute: u8) -> Option<Self> {
+        if degree > 29 || minute > 59 {
+            return None;
+        }
+        let minutes =
+            sign.index() as u32 * MINUTES_PER_SIGN + u32::from(degree) * 60 + u32::from(minute);
+        Some(Self(f64::from(minutes) / 60.0))
+    }
+
+    /// Returns the stored longitude in decimal degrees.
+    pub fn degrees(self) -> f64 {
+        self.0
+    }
+
+    /// Returns the zodiac sign of the whole arc-minute position.
+    pub fn sign(self) -> Sign {
+        Sign::ALL[(self.whole_minutes() / MINUTES_PER_SIGN) as usize]
+    }
+
+    /// Returns the degree within the sign, from 0 to 29.
+    pub fn degree_in_sign(self) -> u8 {
+        (self.whole_minutes() % MINUTES_PER_SIGN / 60) as u8
+    }
+
+    /// Returns the arc-minute within the degree, from 0 to 59.
+    pub fn minute(self) -> u8 {
+        (self.whole_minutes() % 60) as u8
+    }
+
+    fn whole_minutes(self) -> u32 {
+        ((self.0 * 60.0 + 1e-6).floor() as u32) % MINUTES_PER_CIRCLE
+    }
+}
+
+/// The position and motion of a body in a chart.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Placement {
+    /// The celestial body.
+    pub body: Body,
+    /// The body's ecliptic longitude.
+    pub longitude: Longitude,
+    /// Whether the body is marked as retrograde.
+    pub retrograde: bool,
+}
+
+/// A chart with an optional title and a list of body placements.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Chart {
+    /// The chart title, if supplied.
+    pub title: Option<String>,
+    /// The chart's body placements.
+    pub placements: Vec<Placement>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn position(longitude: Longitude) -> (Sign, u8, u8) {
+        (
+            longitude.sign(),
+            longitude.degree_in_sign(),
+            longitude.minute(),
+        )
+    }
+
+    #[test]
+    fn sign_boundaries() {
+        for (degrees, expected) in [
+            (0.0, (Sign::Aries, 0, 0)),
+            (29.999, (Sign::Aries, 29, 59)),
+            (29.9999, (Sign::Aries, 29, 59)),
+            (30.0, (Sign::Taurus, 0, 0)),
+            (359.999, (Sign::Pisces, 29, 59)),
+            (360.0 - 1e-9, (Sign::Aries, 0, 0)),
+        ] {
+            assert_eq!(
+                position(Longitude::from_degrees(degrees).unwrap()),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn normalizes_finite_degrees_and_canonicalizes_zero() {
+        for degrees in [360.0, -360.0, -0.0, -f64::MIN_POSITIVE] {
+            assert_eq!(
+                Longitude::from_degrees(degrees)
+                    .unwrap()
+                    .degrees()
+                    .to_bits(),
+                0
+            );
+        }
+        assert_eq!(Longitude::from_degrees(-0.25).unwrap().degrees(), 359.75);
+    }
+
+    #[test]
+    fn rejects_invalid_longitudes() {
+        for degrees in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(Longitude::from_degrees(degrees), None);
+        }
+        assert_eq!(Longitude::from_sign(Sign::Aries, 30, 0), None);
+        assert_eq!(Longitude::from_sign(Sign::Aries, 0, 60), None);
+    }
+
+    #[test]
+    fn every_whole_arc_minute_round_trips() {
+        for (index, sign) in Sign::ALL.into_iter().enumerate() {
+            assert_eq!(sign.index(), index);
+            assert_eq!(sign.start_longitude(), (index * 30) as f64);
+            for degree in 0..30 {
+                for minute in 0..60 {
+                    let expected = (sign, degree, minute);
+                    assert_eq!(
+                        position(Longitude::from_sign(sign, degree, minute).unwrap()),
+                        expected
+                    );
+                    let total_minutes =
+                        (index * 30 + usize::from(degree)) * 60 + usize::from(minute);
+                    let longitude = Longitude::from_degrees(total_minutes as f64 / 60.0).unwrap();
+                    assert_eq!(position(longitude), expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn names_are_case_insensitive() {
+        for sign in Sign::ALL {
+            assert_eq!(Sign::from_name(sign.name()), Some(sign));
+            assert_eq!(
+                Sign::from_name(&sign.name().to_ascii_uppercase()),
+                Some(sign)
+            );
+            assert_eq!(Sign::from_name(sign.abbr()), Some(sign));
+            assert_eq!(
+                Sign::from_name(&sign.abbr().to_ascii_lowercase()),
+                Some(sign)
+            );
+            assert_eq!(sign.to_string(), sign.name());
+        }
+        for body in Body::ALL {
+            assert_eq!(Body::from_name(body.name()), Some(body));
+            assert_eq!(
+                Body::from_name(&body.name().to_ascii_lowercase()),
+                Some(body)
+            );
+            assert_eq!(body.to_string(), body.name());
+        }
+        assert_eq!(Sign::from_name("Ophiuchus"), None);
+        assert_eq!(Body::from_name("Earth"), None);
+    }
+}
