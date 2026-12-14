@@ -1,0 +1,39 @@
+# NRChart conformance suite
+
+This suite defines the language contract every NRChart implementation must pass.
+The fixtures in `v0.1/` follow the [v0.1 language specification](../v0.1.md).
+
+- `v0.1/valid/<name>.nrchart` contains valid UTF-8 source. Its matching
+  `<name>.svg` contains the expected standalone SVG.
+- `v0.1/invalid/<name>.nrchart` contains UTF-8 source that violates the
+  language rules. Its matching `<name>.errors` lists the expected diagnostics in
+  source order.
+
+Each diagnostic uses the format `line:column: message`. Line and column numbers
+start at 1. Columns count Unicode characters, with a tab counting as one
+character. Each diagnostic ends in LF, including the last one. Source accepts LF
+and CRLF, and the fixtures include dedicated CRLF and UTF-8 BOM cases.
+Git preserves fixture bytes on all platforms.
+
+Run the suite from the repository root. The test compares SVGs and diagnostics
+byte for byte and fails if a reference file is missing.
+
+```sh
+cargo test -p nrchart-core --test conformance
+```
+
+With `NRCHART_BLESS=1`, the test creates or updates reference files from the
+current renderer and parser.
+
+```sh
+NRCHART_BLESS=1 cargo test -p nrchart-core --test conformance
+```
+
+Review all blessed output against the specification before committing, including
+a visual review of new or changed SVGs. Rerun the suite without the environment
+variable to verify the references.
+
+To add a case, put a kebab-case `<name>.nrchart` file in the appropriate
+directory. Run the bless command to generate its matching `<name>.svg` or
+`<name>.errors`, review the output, and include both files. The test discovers
+files automatically.
