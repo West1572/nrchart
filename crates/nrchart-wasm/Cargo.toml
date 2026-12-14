@@ -16,3 +16,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 nrchart-core.workspace = true
+js-sys = { version = "0.3", default-features = false }
+wasm-bindgen = "0.2"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz"]

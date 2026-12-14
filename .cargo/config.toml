@@ -1,0 +1,4 @@
+[target.wasm32-unknown-unknown]
+# The workspace release profile already enables LTO and one codegen unit.
+# Preserve target_features for wasm-bindgen and wasm-opt.
+rustflags = ["-C", "opt-level=z", "-C", "panic=abort", "-C", "strip=none"]
