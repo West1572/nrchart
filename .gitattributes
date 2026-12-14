@@ -1,1 +1,2 @@
 spec/conformance/** -text
+assets/*.svg -text
