@@ -19,3 +19,7 @@ pub use parser::parse;
 
 #[doc(hidden)]
 pub mod geometry;
+mod render;
+mod theme;
+
+pub use render::{render, render_chart};

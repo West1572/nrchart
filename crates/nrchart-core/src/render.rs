@@ -1,0 +1,409 @@
+use std::fmt::{self, Write};
+
+use crate::geometry::{
+    point, spread, BAND_INNER_RADIUS, BAND_OUTER_RADIUS, LABEL_RADIUS, MIN_GAP,
+    PLANET_GLYPH_RADIUS, TICK_LENGTH_10_DEG, TICK_LENGTH_1_DEG, TICK_LENGTH_5_DEG,
+};
+use crate::glyphs::{body_glyph, sign_glyph};
+use crate::theme::NEOREGUL;
+use crate::{parse, Chart, Diagnostic, Sign};
+
+const CENTER: f64 = 300.0;
+const SIGN_GLYPH_SCALE: f64 = 0.30;
+const PLANET_GLYPH_SCALE: f64 = 0.25;
+const GLYPH_STROKE: f64 = 1.8;
+
+/// Parses NRChart source and renders a standalone SVG, or returns the parse diagnostics.
+pub fn render(source: &str) -> Result<String, Vec<Diagnostic>> {
+    parse(source).map(|chart| render_chart(&chart))
+}
+
+/// Renders a chart as a standalone SVG using the neoregul theme.
+pub fn render_chart(chart: &Chart) -> String {
+    let mut svg = String::new();
+    write_chart(&mut svg, chart).expect("writing to a String cannot fail");
+    svg
+}
+
+fn write_chart(svg: &mut String, chart: &Chart) -> fmt::Result {
+    writeln!(
+        svg,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">"#
+    )?;
+    if let Some(title) = &chart.title {
+        svg.push_str("<title>");
+        for character in title.chars() {
+            match character {
+                '&' => svg.push_str("&amp;"),
+                '<' => svg.push_str("&lt;"),
+                '>' => svg.push_str("&gt;"),
+                '"' => svg.push_str("&quot;"),
+                '\'' => svg.push_str("&apos;"),
+                '\t'
+                | '\n'
+                | '\r'
+                | '\u{20}'..='\u{d7ff}'
+                | '\u{e000}'..='\u{fffd}'
+                | '\u{10000}'..='\u{10ffff}' => svg.push(character),
+                _ => svg.push('\u{fffd}'),
+            }
+        }
+        svg.push_str("</title>\n");
+    }
+
+    write_wheel(svg)?;
+    if !chart.placements.is_empty() {
+        write_planets(svg, chart)?;
+    }
+    writeln!(svg, "</svg>")
+}
+
+fn write_wheel(svg: &mut String) -> fmt::Result {
+    let theme = &NEOREGUL;
+    circle(svg, BAND_OUTER_RADIUS, theme.band)?;
+    // The full disc underlays the ticks and inner edge.
+    circle(svg, BAND_INNER_RADIUS, theme.disc)?;
+    writeln!(
+        svg,
+        r#"<g fill="none" stroke="{}" stroke-width="{}">"#,
+        theme.divider,
+        Number(1.3)
+    )?;
+    for radius in [BAND_OUTER_RADIUS, BAND_INNER_RADIUS] {
+        circle(svg, radius, "none")?;
+    }
+    for sign in Sign::ALL {
+        let longitude = sign.start_longitude();
+        line(
+            svg,
+            wheel_point(BAND_OUTER_RADIUS, longitude),
+            wheel_point(BAND_INNER_RADIUS, longitude),
+        )?;
+    }
+    svg.push_str("</g>\n");
+
+    glyph_group(svg, "signs", theme.sign_glyph, SIGN_GLYPH_SCALE)?;
+    let sign_radius = (BAND_OUTER_RADIUS + BAND_INNER_RADIUS) / 2.0;
+    for sign in Sign::ALL {
+        glyph(
+            svg,
+            sign_glyph(sign),
+            wheel_point(sign_radius, sign.start_longitude() + 15.0),
+            SIGN_GLYPH_SCALE,
+        )?;
+    }
+    svg.push_str("</g>\n");
+
+    writeln!(
+        svg,
+        r#"<g stroke="{}" stroke-width="{}">"#,
+        theme.scale,
+        Number(0.65)
+    )?;
+    for degree in 0..360 {
+        let length = match degree {
+            degree if degree % 10 == 0 => TICK_LENGTH_10_DEG,
+            degree if degree % 5 == 0 => TICK_LENGTH_5_DEG,
+            _ => TICK_LENGTH_1_DEG,
+        };
+        let longitude = f64::from(degree);
+        line(
+            svg,
+            wheel_point(BAND_INNER_RADIUS, longitude),
+            wheel_point(BAND_INNER_RADIUS - length, longitude),
+        )?;
+    }
+    writeln!(svg, "</g>")
+}
+
+fn write_planets(svg: &mut String, chart: &Chart) -> fmt::Result {
+    let theme = &NEOREGUL;
+    let exact: Vec<_> = chart
+        .placements
+        .iter()
+        .map(|p| p.longitude.degrees())
+        .collect();
+    let display = spread(&exact, MIN_GAP);
+    writeln!(
+        svg,
+        r#"<g stroke="{}" stroke-width="{}">"#,
+        theme.pointer,
+        Number(0.85)
+    )?;
+    for (&exact, &display) in exact.iter().zip(&display) {
+        let (x1, y1) = wheel_point(BAND_INNER_RADIUS, exact);
+        let (cx, cy) = wheel_point(BAND_INNER_RADIUS, display);
+        let (x2, y2) = wheel_point(PLANET_GLYPH_RADIUS + 13.0, display);
+        // Approach the glyph radially. A straight chord from a crowded
+        // cluster can cross neighboring glyphs before reaching its target.
+        writeln!(
+            svg,
+            r#"<path fill="none" d="M {} {} Q {} {} {} {}"/>"#,
+            Number(x1),
+            Number(y1),
+            Number(cx),
+            Number(cy),
+            Number(x2),
+            Number(y2),
+        )?;
+    }
+    svg.push_str("</g>\n");
+
+    glyph_group(svg, "planets", theme.planet_glyph, PLANET_GLYPH_SCALE)?;
+    for (placement, &longitude) in chart.placements.iter().zip(&display) {
+        glyph(
+            svg,
+            body_glyph(placement.body),
+            wheel_point(PLANET_GLYPH_RADIUS, longitude),
+            PLANET_GLYPH_SCALE,
+        )?;
+    }
+    svg.push_str("</g>\n");
+
+    writeln!(
+        svg,
+        r#"<g fill="{}" font-family="Montserrat, 'Open Sans', sans-serif" font-size="{}" text-anchor="middle">"#,
+        theme.label,
+        Number(9.5)
+    )?;
+    for (placement, &longitude) in chart.placements.iter().zip(&display) {
+        let (x, y) = wheel_point(LABEL_RADIUS, longitude);
+        // Keep the label narrower than the 28 px minimum center spacing.
+        writeln!(
+            svg,
+            r#"<text x="{}" y="{}" textLength="{}" lengthAdjust="spacingAndGlyphs">{:02}°{:02}′</text>"#,
+            Number(x),
+            Number(y + 3.0),
+            Number(25.0),
+            placement.longitude.degree_in_sign(),
+            placement.longitude.minute(),
+        )?;
+        if placement.retrograde {
+            writeln!(
+                svg,
+                r#"<text x="{}" y="{}">R</text>"#,
+                Number(x),
+                Number(y + 14.0),
+            )?;
+        }
+    }
+    writeln!(svg, "</g>")
+}
+
+fn wheel_point(radius: f64, longitude: f64) -> (f64, f64) {
+    point(CENTER, CENTER, radius, longitude)
+}
+
+fn circle(svg: &mut String, radius: f64, fill: &str) -> fmt::Result {
+    writeln!(
+        svg,
+        r#"<circle cx="{0}" cy="{0}" r="{1}" fill="{fill}"/>"#,
+        Number(CENTER),
+        Number(radius)
+    )
+}
+
+fn line(svg: &mut String, (x1, y1): (f64, f64), (x2, y2): (f64, f64)) -> fmt::Result {
+    writeln!(
+        svg,
+        r#"<line x1="{}" y1="{}" x2="{}" y2="{}"/>"#,
+        Number(x1),
+        Number(y1),
+        Number(x2),
+        Number(y2)
+    )
+}
+
+fn glyph_group(svg: &mut String, id: &str, stroke: &str, scale: f64) -> fmt::Result {
+    writeln!(
+        svg,
+        r#"<g id="{id}" fill="none" stroke="{stroke}" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round">"#,
+        Number(GLYPH_STROKE / scale)
+    )
+}
+
+fn glyph(svg: &mut String, path: &str, (x, y): (f64, f64), scale: f64) -> fmt::Result {
+    writeln!(
+        svg,
+        r#"<path transform="translate({} {}) scale({}) translate({3} {3})" d="{path}"/>"#,
+        Number(x),
+        Number(y),
+        Number(scale),
+        Number(-50.0)
+    )
+}
+
+// Wheel values are bounded. Format integer hundredths to avoid a second
+// floating-point rounding step and canonicalize both signed zeros.
+struct Number(f64);
+
+impl fmt::Display for Number {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let hundredths = (self.0 * 100.0).round() as i64;
+        if hundredths < 0 {
+            out.write_char('-')?;
+        }
+        let magnitude = hundredths.unsigned_abs();
+        let whole = magnitude / 100;
+        let fraction = magnitude % 100;
+        match fraction {
+            0 => write!(out, "{whole}"),
+            fraction if fraction % 10 == 0 => write!(out, "{whole}.{}", fraction / 10),
+            _ => write!(out, "{whole}.{fraction:02}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EXAMPLE: &str = include_str!("../../../examples/example.nrchart");
+
+    // Check the XML subset the renderer emits: one root, balanced tags,
+    // double-quoted attributes, and the five predefined entities.
+    fn assert_well_formed(svg: &str) {
+        let mut elements = Vec::new();
+        let mut roots = 0;
+        let mut remaining = svg;
+        while let Some((text, markup)) = remaining.split_once('<') {
+            assert_escaped(text);
+            if elements.is_empty() {
+                assert!(text.trim().is_empty());
+            }
+
+            let (tag, rest) = markup.split_once('>').expect("unterminated tag");
+            remaining = rest;
+            if let Some(name) = tag.strip_prefix('/') {
+                assert_eq!(elements.pop(), Some(name));
+                continue;
+            }
+
+            let (tag, empty) = tag
+                .strip_suffix('/')
+                .map_or((tag, false), |tag| (tag, true));
+            let (name, mut attributes) = tag.split_once(' ').unwrap_or((tag, ""));
+            assert_name(name);
+            if elements.is_empty() {
+                assert_eq!(name, "svg");
+                roots += 1;
+            }
+            if !empty {
+                elements.push(name);
+            }
+
+            let mut keys = Vec::new();
+            while !attributes.is_empty() {
+                let (key, value) = attributes.split_once("=\"").expect("unquoted attribute");
+                assert_name(key);
+                assert!(!keys.contains(&key), "duplicate attribute {key}");
+                keys.push(key);
+                let (value, rest) = value.split_once('"').expect("unterminated attribute");
+                assert_escaped(value);
+                assert!(rest.is_empty() || rest.starts_with(' '));
+                attributes = rest.trim_start();
+            }
+        }
+        assert!(remaining.trim().is_empty());
+        assert!(elements.is_empty());
+        assert_eq!(roots, 1);
+    }
+
+    fn assert_name(name: &str) {
+        assert!(name.starts_with(|c: char| c.is_ascii_alphabetic()));
+        assert!(name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'));
+    }
+
+    fn assert_escaped(text: &str) {
+        assert!(!text.contains(['<', '>']));
+        for entity in text.split('&').skip(1) {
+            assert!(
+                ["amp;", "lt;", "gt;", "quot;", "apos;"]
+                    .iter()
+                    .any(|name| entity.starts_with(name)),
+                "unescaped ampersand in {text:?}"
+            );
+        }
+    }
+
+    fn glyph_count(svg: &str, group: &str) -> usize {
+        let marker = format!(r#"<g id="{group}""#);
+        svg.split_once(&marker)
+            .and_then(|(_, layer)| layer.split_once("</g>"))
+            .map_or(0, |(layer, _)| layer.matches("<path ").count())
+    }
+
+    #[test]
+    fn example_is_well_formed_and_deterministic() {
+        let svg = render(EXAMPLE).unwrap();
+        assert_well_formed(&svg);
+        assert!(svg.starts_with(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">"#
+        ));
+        assert_eq!(svg, render(EXAMPLE).unwrap());
+        assert_eq!(svg, render_chart(&parse(EXAMPLE).unwrap()));
+        assert_eq!(glyph_count(&svg, "signs"), 12);
+        assert_eq!(glyph_count(&svg, "planets"), 10);
+        assert!(!svg.contains("NaN"));
+        assert!(!svg.contains("inf"));
+    }
+
+    #[test]
+    fn header_only_renders_the_empty_wheel() {
+        let svg = render("natal").unwrap();
+        assert_well_formed(&svg);
+        assert_eq!(glyph_count(&svg, "signs"), 12);
+        assert_eq!(glyph_count(&svg, "planets"), 0);
+        assert_eq!(svg.matches("<line ").count(), 372);
+        assert!(!svg.contains("<text "));
+        assert!(!svg.contains("<title>"));
+    }
+
+    #[test]
+    fn invalid_source_returns_all_parse_diagnostics() {
+        let source = "natal\nOphiuchus 0\nMoon 361";
+        let diagnostics = render(source).unwrap_err();
+        assert_eq!(diagnostics.len(), 2);
+        assert_eq!(diagnostics, parse(source).unwrap_err());
+    }
+
+    #[test]
+    fn title_escapes_xml_metacharacters() {
+        let svg = render_chart(&Chart {
+            title: Some("<A & B> \"C's\"".into()),
+            ..Chart::default()
+        });
+        assert_well_formed(&svg);
+        assert!(svg.contains("<title>&lt;A &amp; B&gt; &quot;C&apos;s&quot;</title>"));
+        assert!(render("natal \"Parsed title\"")
+            .unwrap()
+            .contains("<title>Parsed title</title>"));
+    }
+
+    #[test]
+    fn numbers_round_half_away_from_zero_and_trim() {
+        for (value, expected) in [
+            (12.125, "12.13"),
+            (-12.125, "-12.13"),
+            (12.124, "12.12"),
+            (12.5, "12.5"),
+            (300.0, "300"),
+            (0.07, "0.07"),
+            (0.995, "1"),
+            (0.0, "0"),
+            (-0.0, "0"),
+            (-0.004, "0"),
+        ] {
+            assert_eq!(Number(value).to_string(), expected);
+        }
+    }
+
+    #[test]
+    fn labels_use_exact_degrees_and_minutes_and_a_separate_retrograde_marker() {
+        let svg = render("natal\nMoon 4:2 Pisces\nMercury 4:5 Pisces R").unwrap();
+        assert_well_formed(&svg);
+        assert!(svg.contains(">04°02′</text>"));
+        assert!(svg.contains(">04°05′</text>"));
+        assert_eq!(svg.matches(">R</text>").count(), 1);
+    }
+}
