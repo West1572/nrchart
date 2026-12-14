@@ -11,9 +11,11 @@ mod diagnostic;
 #[doc(hidden)]
 pub mod glyphs;
 mod model;
+mod parser;
 
 pub use diagnostic::Diagnostic;
 pub use model::{Body, Chart, Longitude, Placement, Sign};
+pub use parser::parse;
 
 #[doc(hidden)]
 pub mod geometry;
