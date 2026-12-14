@@ -1,0 +1,21 @@
+pub(crate) struct Theme {
+    pub(crate) band: &'static str,
+    pub(crate) sign_glyph: &'static str,
+    pub(crate) divider: &'static str,
+    pub(crate) disc: &'static str,
+    pub(crate) scale: &'static str,
+    pub(crate) planet_glyph: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) pointer: &'static str,
+}
+
+pub(crate) const NEOREGUL: Theme = Theme {
+    band: "#3B1F6B",
+    sign_glyph: "#F0B429",
+    divider: "#D4870A",
+    disc: "#FFF8E1",
+    scale: "#2C2C2C",
+    planet_glyph: "#3B1F6B",
+    label: "#2C2C2C",
+    pointer: "#D4870A",
+};

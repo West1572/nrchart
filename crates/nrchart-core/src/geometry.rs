@@ -3,7 +3,7 @@
 /// Outer edge of the zodiac band, leaving an 8 px margin on a 600 px canvas.
 pub const BAND_OUTER_RADIUS: f64 = 292.0;
 /// Inner edge of the zodiac band and outer edge of the degree scale.
-pub const BAND_INNER_RADIUS: f64 = 266.0;
+pub const BAND_INNER_RADIUS: f64 = 254.0;
 /// Inward tick length at a 1° division.
 pub const TICK_LENGTH_1_DEG: f64 = 6.0;
 /// Inward tick length at a 5° division.
@@ -11,21 +11,54 @@ pub const TICK_LENGTH_5_DEG: f64 = 10.0;
 /// Inward tick length at a 10° division.
 pub const TICK_LENGTH_10_DEG: f64 = 14.0;
 /// Planet glyph center radius, 15 px inside the longest ticks.
-pub const PLANET_GLYPH_RADIUS: f64 = 237.0;
+pub const PLANET_GLYPH_RADIUS: f64 = 225.0;
 /// Planet label ring, 25 px inside the glyph ring.
-pub const LABEL_RADIUS: f64 = 212.0;
+pub const LABEL_RADIUS: f64 = 200.0;
 /// Inner edge of the planet area, leaving 24 px inside the label ring.
-pub const INNER_DISC_RADIUS: f64 = 188.0;
-/// Default angular gap in degrees. At 8°, adjacent centers are about 33 px
-/// apart on the glyph ring and 30 px apart on the label ring, even in a
+pub const INNER_DISC_RADIUS: f64 = 176.0;
+/// Default angular gap in degrees. At 8°, adjacent centers are about 31 px
+/// apart on the glyph ring and 28 px apart on the label ring, even in a
 /// ten-body cluster. The 25 px radial separation gives labels their own row.
 pub const MIN_GAP: f64 = 8.0;
 
 /// Returns a point on the wheel for a longitude in degrees.
 /// Zero is at the left, and increasing longitude moves counterclockwise.
 pub fn point(cx: f64, cy: f64, radius: f64, longitude: f64) -> (f64, f64) {
-    let (sin, cos) = longitude.to_radians().sin_cos();
+    let (sin, cos) = sin_cos_degrees(longitude);
     (cx - radius * cos, cy + radius * sin)
+}
+
+fn sin_cos_degrees(longitude: f64) -> (f64, f64) {
+    let angle = normalize(longitude);
+    let quadrant = (angle / 90.0) as u32;
+    let degrees = angle - f64::from(quadrant) * 90.0;
+    let reflected = degrees > 45.0;
+    let radians = if reflected { 90.0 - degrees } else { degrees } * (std::f64::consts::PI / 180.0);
+    let x2 = radians * radians;
+
+    // Taylor polynomials through x^13 and x^14. On [0, π/4] the
+    // first omitted terms bound the errors by 3e-14 and 2e-15, respectively.
+    let sin = radians
+        * (1.0
+            - x2 * (1.0 / 6.0
+                - x2 * (1.0 / 120.0
+                    - x2 * (1.0 / 5040.0
+                        - x2 * (1.0 / 362880.0 - x2 * (1.0 / 39916800.0 - x2 / 6227020800.0))))));
+    let cos = 1.0
+        - x2 * (1.0 / 2.0
+            - x2 * (1.0 / 24.0
+                - x2 * (1.0 / 720.0
+                    - x2 * (1.0 / 40320.0
+                        - x2 * (1.0 / 3628800.0
+                            - x2 * (1.0 / 479001600.0 - x2 / 87178291200.0))))));
+
+    let (sin, cos) = if reflected { (cos, sin) } else { (sin, cos) };
+    match quadrant {
+        0 => (sin, cos),
+        1 => (cos, -sin),
+        2 => (-sin, -cos),
+        _ => (-cos, sin),
+    }
 }
 
 struct Cluster {
@@ -172,6 +205,17 @@ mod tests {
             let (x, y) = point(35.0, 50.0, 10.0, longitude);
             assert_close(x, expected.0);
             assert_close(y, expected.1);
+        }
+    }
+
+    #[test]
+    fn polynomial_matches_standard_trig_across_octants() {
+        for sample in -72_000..=72_000 {
+            let degrees = f64::from(sample) / 100.0;
+            let (sin, cos) = sin_cos_degrees(degrees);
+            let (expected_sin, expected_cos) = degrees.to_radians().sin_cos();
+            assert!((sin - expected_sin).abs() < 1e-12, "sine at {degrees}°");
+            assert!((cos - expected_cos).abs() < 1e-12, "cosine at {degrees}°");
         }
     }
 
