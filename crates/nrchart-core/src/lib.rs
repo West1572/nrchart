@@ -12,3 +12,6 @@ mod model;
 
 pub use diagnostic::Diagnostic;
 pub use model::{Body, Chart, Longitude, Placement, Sign};
+
+#[doc(hidden)]
+pub mod geometry;
