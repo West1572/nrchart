@@ -35,6 +35,16 @@ NRChart does **not** calculate ephemerides. You describe the chart (positions, h
 | `examples/` | Example charts |
 | `docs/` | Documentation |
 
+## CLI
+
+Download the archive for your platform from [GitHub Releases](https://github.com/West1572/nrchart/releases), unpack it, and put the `nrchart` binary (`nrchart.exe` on Windows) in a directory on your PATH.
+
+```sh
+nrchart render examples/example.nrchart -o chart.svg
+nrchart render - < examples/example.nrchart > chart.svg
+nrchart check examples/example.nrchart
+```
+
 ## License
 
 Licensed under either of
