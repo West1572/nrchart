@@ -1,0 +1,20 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# WebAssembly / JS
+pkg/
+node_modules/
+dist/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.whl
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp

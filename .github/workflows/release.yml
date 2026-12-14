@@ -1,0 +1,113 @@
+name: Release
+
+# Pushing a tag like v0.1.0 (or v0.1.0-rc.1) on main builds every artifact and publishes a GitHub Release.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check-version:
+    name: tag matches Cargo.toml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare tag with workspace version
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          base="${tag%%-*}"   # v0.1.0-rc.1 is checked against 0.1.0
+          ver="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p;}' Cargo.toml)"
+          echo "tag=$tag base=$base cargo=$ver"
+          test "$base" = "$ver" || { echo "::error::Tag v$tag does not match Cargo.toml version $ver"; exit 1; }
+
+  cli:
+    name: cli (${{ matrix.name }})
+    needs: check-version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64,     os: ubuntu-latest,    target: x86_64-unknown-linux-gnu }
+          - { name: linux-arm64,   os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { name: macos-x64,     os: macos-latest,     target: x86_64-apple-darwin }
+          - { name: macos-arm64,   os: macos-latest,     target: aarch64-apple-darwin }
+          - { name: windows-x64,   os: windows-latest,   target: x86_64-pc-windows-msvc }
+          - { name: windows-arm64, os: windows-11-arm,   target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo build --release -p nrchart-cli --target ${{ matrix.target }}
+
+      - name: Package (unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          dir="nrchart-${GITHUB_REF_NAME}-${{ matrix.name }}"
+          mkdir "$dir"
+          cp "target/${{ matrix.target }}/release/nrchart" README.md LICENSE-MIT LICENSE-APACHE "$dir/"
+          tar czf "$dir.tar.gz" "$dir"
+
+      - name: Package (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = "nrchart-$env:GITHUB_REF_NAME-${{ matrix.name }}"
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/nrchart.exe", README.md, LICENSE-MIT, LICENSE-APACHE $dir
+          Compress-Archive -Path $dir -DestinationPath "$dir.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.name }}
+          path: |
+            nrchart-*.tar.gz
+            nrchart-*.zip
+
+  wasm:
+    name: wasm package
+    needs: check-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - run: wasm-pack build crates/nrchart-wasm --release --target web --out-dir pkg
+      - name: Package
+        run: |
+          cp README.md LICENSE-MIT LICENSE-APACHE crates/nrchart-wasm/pkg/
+          (cd crates/nrchart-wasm && zip -r "../../nrchart-${GITHUB_REF_NAME}-wasm.zip" pkg)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm
+          path: nrchart-*-wasm.zip
+
+  release:
+    name: GitHub Release
+    needs: [cli, wasm]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: (cd dist && sha256sum * > SHA256SUMS.txt)
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          prerelease: ${{ startsWith(github.ref_name, 'v0.') || contains(github.ref_name, '-') }}

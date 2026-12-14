@@ -1,0 +1,18 @@
+[package]
+name = "nrchart-cli"
+description = "Command-line renderer for the NRChart language"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[[bin]]
+name = "nrchart"
+path = "src/main.rs"
+
+[dependencies]
+nrchart-core.workspace = true
