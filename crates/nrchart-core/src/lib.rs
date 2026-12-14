@@ -8,6 +8,8 @@
 #![warn(missing_docs)]
 
 mod diagnostic;
+#[doc(hidden)]
+pub mod glyphs;
 mod model;
 
 pub use diagnostic::Diagnostic;
