@@ -3,26 +3,37 @@
 **Astrology as Code.** NRChart renders natal charts from plain text to standalone SVG.
 
 ```nrchart
-%% NRChart v0.1 example: zodiac wheel with planets in signs
+%% NRChart v0.2 example: zodiac wheel with planets in signs
 natal "Example"
-  Sun      23°15' Leo
-  Moon      4°02' Pisces
-  Mercury   1°30' Virgo R
-  Venus    17°48' Cancer
-  Mars     29°59' Scorpio
-  Jupiter   8°00' Gemini
-  Saturn   12°34' Capricorn R
-  Uranus    3°17' Aquarius
-  Neptune  20:05  Pis
+  SUN      23:15 Leo
+  LUN       4:02 Pisces
+  MER       1:30 Virgo R
+  VEN      17:48 Cancer
+  MAR      29:59 Scorpio
+  JUP       8:00 Gemini
+  SAT      12:34 Capricorn R
+  URA       3:17 Aquarius
+  Neptune  20:05 Pis
   Pluto    265.67
+
+  LUN -OPP- MER
+  MER -SQR- MAR
+  MAR -SXT- URA
+  SUN -TRI- PLU
+  VEN -TRI- NEP
 ```
 
-![Natal chart rendered from the example above](assets/example.svg)
+![Example natal chart](assets/example.svg)
 
-NRChart v0.1 draws the zodiac wheel and the planetary positions and retrograde markers you provide. It spreads crowded glyphs while their pointers retain the exact longitudes. Supply positions from astrology software or your own calculations. v0.1 omits ephemeris calculations, houses, and aspects.
+Supply positions from astrology software or your own calculations. NRChart draws a cosmogram without houses and keeps pointers at the exact longitudes even when crowded glyphs spread apart.
+
+## What's new in v0.2
+
+- Mix three-letter codes and full names, including the lunar nodes and Lilith. Place each node separately.
+- Replace degree and minute marks with colons (`23:15 Leo`). Only the last component may have a fraction, as in `10:23:44.3 Leo`. Omit the sign for absolute longitude (`143.25`).
+- Declare aspects by code or angle (`Moon -SQR- LIL` or `Moon -90- LIL`). NRChart draws the aspects you specify without calculating or checking angles.
 
 ## CLI
-
 
 Download the archive for your platform from [GitHub Releases](https://github.com/West1572/nrchart/releases), unpack it, and put the `nrchart` binary (`nrchart.exe` on Windows) in a directory on your PATH.
 
@@ -54,7 +65,7 @@ For invalid source, `render` throws an error whose `diagnostics` array contains 
 
 ## Language reference
 
-See the [v0.1 language specification](https://github.com/West1572/nrchart/blob/main/spec/v0.1.md) for syntax and rendering rules and the [conformance suite](https://github.com/West1572/nrchart/tree/main/spec/conformance) for inputs and expected SVGs.
+See the [v0.2 language specification](https://github.com/West1572/nrchart/blob/main/spec/v0.2.md) for syntax and rendering rules and the [conformance suite](https://github.com/West1572/nrchart/tree/main/spec/conformance) for inputs and expected SVGs.
 
 ## Repository layout
 

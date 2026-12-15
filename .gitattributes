@@ -1,2 +1,2 @@
-spec/conformance/** -text
+spec/conformance/v0.2/** -text
 assets/*.svg -text

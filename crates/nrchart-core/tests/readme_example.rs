@@ -12,3 +12,31 @@ fn readme_example_matches_rendered_svg() {
         "regenerate with cargo run -p nrchart-cli -- render examples/example.nrchart -o assets/example.svg"
     );
 }
+
+#[test]
+fn readme_code_block_matches_example_source() {
+    let readme = include_str!("../../../README.md");
+    let example = include_str!("../../../examples/example.nrchart");
+    let mut lines = readme.split_inclusive('\n');
+    lines
+        .find(|line| matches!(*line, "```nrchart\n" | "```nrchart\r\n"))
+        .expect("README must contain an nrchart code block");
+    let mut block = String::new();
+    loop {
+        let line = lines.next().expect("missing closing fence in README");
+        if matches!(line, "```\n" | "```\r\n" | "```") {
+            break;
+        }
+        block.push_str(line);
+    }
+
+    fn without_final_newline(text: &str) -> &str {
+        text.strip_suffix("\r\n")
+            .or_else(|| text.strip_suffix('\n'))
+            .unwrap_or(text)
+    }
+    assert_eq!(
+        without_final_newline(&block),
+        without_final_newline(example)
+    );
+}
