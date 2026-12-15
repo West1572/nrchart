@@ -90,7 +90,7 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
             rest,
             diagnostics: &mut diagnostics,
         };
-        if let Some(aspect) = line.aspect(first, operator, &body_lines, &chart.aspects) {
+        if let Some(aspect) = line.aspect(first, operator, &body_lines, &chart) {
             chart.aspects.push(aspect);
         }
     }
@@ -207,7 +207,7 @@ impl<'a> Line<'a, '_> {
         first: Token<'_>,
         operator: Token<'_>,
         body_lines: &[Option<usize>; Body::ALL.len()],
-        aspects: &[Aspect],
+        chart: &Chart,
     ) -> Option<Aspect> {
         let errors_before = self.diagnostics.len();
         let last = self.next_token();
@@ -253,7 +253,8 @@ impl<'a> Line<'a, '_> {
         if self.diagnostics.len() != errors_before {
             return None;
         }
-        if let Some(previous) = aspects
+        if let Some(previous) = chart
+            .aspects
             .iter()
             .find(|a| (a.from == from && a.to == to) || (a.from == to && a.to == from))
         {
@@ -266,10 +267,46 @@ impl<'a> Line<'a, '_> {
             );
             return None;
         }
+        let kind = kind?;
+        // A missing header can already have produced an error on this line.
+        if !self
+            .diagnostics
+            .iter()
+            .any(|error| error.line == self.number)
+        {
+            let longitude = |reference: BodyRef| {
+                chart.wheels[reference.wheel]
+                    .placements
+                    .iter()
+                    .find(|p| p.body == reference.body)
+                    .expect("resolved aspect endpoint")
+                    .longitude
+                    .degrees()
+            };
+            let d = (longitude(from) - longitude(to)).abs();
+            let separation = d.min(360.0 - d);
+            // Allow for rounding when subtracting fractional longitudes at the inclusive limit.
+            const ORB_EPSILON_DEGREES: f64 = 1e-9;
+            if (separation - f64::from(kind.angle())).abs() > kind.orb() + ORB_EPSILON_DEGREES {
+                let degrees = format!("{separation:.2}");
+                self.error(
+                    operator.column,
+                    format!(
+                        "aspect '{}' {} '{}' is {}° apart; expected {}° ± {}°",
+                        first.text,
+                        operator.text,
+                        last.text,
+                        degrees.trim_end_matches('0').trim_end_matches('.'),
+                        kind.angle(),
+                        kind.orb()
+                    ),
+                );
+            }
+        }
         Some(Aspect {
             from,
             to,
-            kind: kind?,
+            kind,
             line: self.number,
         })
     }
@@ -833,7 +870,7 @@ mod tests {
 
     #[test]
     fn resolves_mixed_references_in_source_order() {
-        let chart = parse("natal\r\nNorthNode -sQr- LUN %% forward\r\nNOD 0 R\r\nMoon 1\r\nSouthNode 2 r\r\nLIL 3 R\r\nLilith -60- SND").unwrap();
+        let chart = parse("natal\r\nNorthNode -sQr- LUN %% forward\r\nNOD 0 R\r\nMoon 90\r\nSouthNode 2 r\r\nLIL 62 R\r\nLilith -60- SND").unwrap();
         assert_eq!(chart.wheels.len(), 1);
         assert_eq!(chart.wheels[0].placements.len(), 4);
         assert!(chart.wheels[0]
@@ -874,9 +911,12 @@ mod tests {
         for kind in AspectKind::ALL {
             for op in [kind.code().to_owned(), kind.angle().to_string()] {
                 assert_eq!(
-                    parse(&format!("natal\nSUN 1\nMAR 2\nSUN -{op}- MAR"))
-                        .unwrap()
-                        .aspects[0]
+                    parse(&format!(
+                        "natal\nSUN 0\nMAR {}\nSUN -{op}- MAR",
+                        kind.angle()
+                    ))
+                    .unwrap()
+                    .aspects[0]
                         .kind,
                     kind
                 );
@@ -885,9 +925,82 @@ mod tests {
     }
 
     #[test]
+    fn checks_inclusive_orbs_for_every_kind() {
+        for kind in AspectKind::ALL {
+            let orb = match kind {
+                AspectKind::SemiSextile | AspectKind::Quincunx => 3.0,
+                _ => 10.0,
+            };
+            for direction in [-1.0, 1.0] {
+                let boundary = f64::from(kind.angle()) + direction * orb;
+                if !(0.0..=180.0).contains(&boundary) {
+                    continue;
+                }
+                let chart = |distance| {
+                    parse(&format!(
+                        "natal\nSUN 0\nMAR {distance}\nSUN -{}- MAR",
+                        kind.code()
+                    ))
+                };
+                chart(boundary).unwrap();
+                let errors = chart(boundary + direction * 0.001).unwrap_err();
+                assert_eq!((errors[0].line, errors[0].column), (4, 5));
+            }
+        }
+        parse("natal\nSUN -30- MAR\nSUN 358\nMAR 31").unwrap();
+        parse("natal\nSUN 5\nMAR 355\nSUN -CNJ- MAR").unwrap();
+    }
+
+    #[test]
+    fn accepts_fractional_positions_at_the_inclusive_orb_limit() {
+        parse("natal\nSUN 0:01 Leo\nMAR 10:01 Sco\nSUN -SQR- MAR").unwrap();
+        parse("natal\nSUN 31.4\nMAR 64.4\nSUN -SSX- MAR").unwrap();
+        assert_errors(
+            "natal\nSUN 31.4\nMAR 64.401\nSUN -SSX- MAR",
+            &[(
+                4,
+                5,
+                "aspect 'SUN' -SSX- 'MAR' is 33° apart; expected 30° ± 3°",
+            )],
+        );
+    }
+
+    #[test]
+    fn reports_orb_errors_at_the_operator() {
+        assert_errors(
+            "natal\nSUN 0\nMAR 37.5\nSUN -SQR- MAR",
+            &[(
+                4,
+                5,
+                "aspect 'SUN' -SQR- 'MAR' is 37.5° apart; expected 90° ± 10°",
+            )],
+        );
+        assert_errors(
+            "natal\nSUN 0\nMAR 180\nSUN -CNJ- MAR",
+            &[(
+                4,
+                5,
+                "aspect 'SUN' -CNJ- 'MAR' is 180° apart; expected 0° ± 10°",
+            )],
+        );
+        assert_errors(
+            "natal\n  Sun -150- mArS\nSUN 358\nMAR 31.126",
+            &[(
+                2,
+                7,
+                "aspect 'Sun' -150- 'mArS' is 33.13° apart; expected 150° ± 3°",
+            )],
+        );
+        assert_errors(
+            "SUN -SQR- MAR\nSUN 0\nMAR 1",
+            &[(1, 1, "expected header 'natal'")],
+        );
+    }
+
+    #[test]
     fn invalid_aspects_do_not_participate_in_duplicate_checks() {
         let source =
-            "natal\nSUN -SQR- MAR\nSUN -XYZ- MAR\nSUN -45- MAR\nSUN -sqr- MAR extra\nSUN 1\nMAR 2";
+            "natal\nSUN -SQR- MAR\nSUN -XYZ- MAR\nSUN -45- MAR\nSUN -sqr- MAR extra\nSUN 1\nMAR 91";
         assert_errors(
             source,
             &[
@@ -896,7 +1009,7 @@ mod tests {
                 (5, 15, "unexpected 'extra' after aspect"),
             ],
         );
-        let source = "natal\nSUN 1\nMAR 2\nSUN -90- MAR extra\nMAR -60- SUN\nSUN -0- LUN\nLUN -0- SUN\nSUN -0- SUN\nSUN -0- SUN";
+        let source = "natal\nSUN 1\nMAR 61\nSUN -90- MAR extra\nMAR -60- SUN\nSUN -0- LUN\nLUN -0- SUN\nSUN -0- SUN\nSUN -0- SUN";
         assert_errors(
             source,
             &[
@@ -915,7 +1028,7 @@ mod tests {
             "natal\nSUN 1\nMAR 2\nSUN -090- MAR",
             &[(4, 5, "unknown aspect angle 090")],
         );
-        let source = "natal\n  SUN -XYZ- MAR\nSUN -45- Moon\nSUN 1\nMoon 2\nSUN -0- SUN\nLUN -90- SUN\n SUN -TRI- Moon\nSUN -60-\nSUN -90- LUN extra";
+        let source = "natal\n  SUN -XYZ- MAR\nSUN -45- Moon\nSUN 1\nMoon 91\nSUN -0- SUN\nLUN -90- SUN\n SUN -TRI- Moon\nSUN -60-\nSUN -90- LUN extra";
         assert_errors(
             source,
             &[
