@@ -8,6 +8,8 @@ use crate::logo;
 use crate::theme::NEOREGUL;
 use crate::{parse, AspectKind, BodyRef, Chart, Diagnostic, Sign};
 
+mod houses;
+
 const CENTER: f64 = 300.0;
 const SIGN_GLYPH_SCALE: f64 = 0.30;
 const PLANET_GLYPH_SCALE: f64 = 0.25;
@@ -26,9 +28,23 @@ pub fn render_chart(chart: &Chart) -> String {
 }
 
 fn write_chart(svg: &mut String, chart: &Chart) -> fmt::Result {
+    let houses = chart.wheels.first().and_then(|wheel| wheel.houses.as_ref());
+    let layout = &WheelLayout {
+        origin: houses
+            .and_then(|h| h.cusp(1))
+            .map_or(0.0, |asc| asc.degrees()),
+        ..WheelLayout::DEFAULT
+    };
+    let padding = if houses.is_some() {
+        houses::PADDING
+    } else {
+        0.0
+    };
+    let start = Number(-padding);
+    let size = Number(2.0 * (CENTER + padding));
     writeln!(
         svg,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{start} {start} {size} {size}" width="{size}" height="{size}">"#
     )?;
     if let Some(title) = &chart.title {
         svg.push_str("<title>");
@@ -51,8 +67,10 @@ fn write_chart(svg: &mut String, chart: &Chart) -> fmt::Result {
         svg.push_str("</title>\n");
     }
 
-    let layout = &WheelLayout::DEFAULT;
     write_wheel(svg, layout)?;
+    if let Some(houses) = houses {
+        houses::write_houses(svg, houses, layout)?;
+    }
     if let Some(wheel) = chart
         .wheels
         .first()
@@ -69,13 +87,13 @@ fn write_chart(svg: &mut String, chart: &Chart) -> fmt::Result {
         Number(NEOREGUL.aspect_stroke_width)
     )?;
     if !chart.aspects.is_empty() {
-        write_aspects(svg, chart, layout.aspect)?;
+        write_aspects(svg, chart, layout)?;
     }
     write_logo(svg, layout.logo)?;
     writeln!(svg, "</svg>")
 }
 
-fn write_aspects(svg: &mut String, chart: &Chart, radius: f64) -> fmt::Result {
+fn write_aspects(svg: &mut String, chart: &Chart, layout: &WheelLayout) -> fmt::Result {
     let longitude = |reference: BodyRef| {
         chart
             .wheels
@@ -102,15 +120,15 @@ fn write_aspects(svg: &mut String, chart: &Chart, radius: f64) -> fmt::Result {
                 let arc = if arc > 180.0 { arc - 360.0 } else { arc };
                 dot(
                     svg,
-                    wheel_point(radius, a + arc / 2.0),
+                    layout.point(layout.aspect, a + arc / 2.0),
                     3.5,
                     NEOREGUL.aspect_soft,
                 )?;
                 continue;
             }
         };
-        let from = wheel_point(radius, a);
-        let to = wheel_point(radius, b);
+        let from = layout.point(layout.aspect, a);
+        let to = layout.point(layout.aspect, b);
         writeln!(
             svg,
             r#"<line x1="{}" y1="{}" x2="{}" y2="{}" stroke="{color}"/>"#,
@@ -169,8 +187,8 @@ fn write_wheel(svg: &mut String, layout: &WheelLayout) -> fmt::Result {
         let longitude = sign.start_longitude();
         line(
             svg,
-            wheel_point(layout.band_outer, longitude),
-            wheel_point(layout.band_inner, longitude),
+            layout.point(layout.band_outer, longitude),
+            layout.point(layout.band_inner, longitude),
         )?;
     }
     svg.push_str("</g>\n");
@@ -182,7 +200,7 @@ fn write_wheel(svg: &mut String, layout: &WheelLayout) -> fmt::Result {
             svg,
             sign_glyph(sign),
             None,
-            wheel_point(sign_radius, sign.start_longitude() + 15.0),
+            layout.point(sign_radius, sign.start_longitude() + 15.0),
             SIGN_GLYPH_SCALE,
         )?;
     }
@@ -203,8 +221,8 @@ fn write_wheel(svg: &mut String, layout: &WheelLayout) -> fmt::Result {
         let longitude = f64::from(degree);
         line(
             svg,
-            wheel_point(layout.band_inner, longitude),
-            wheel_point(layout.band_inner - length, longitude),
+            layout.point(layout.band_inner, longitude),
+            layout.point(layout.band_inner - length, longitude),
         )?;
     }
     writeln!(svg, "</g>")
@@ -225,9 +243,9 @@ fn write_planets(svg: &mut String, wheel: &crate::Wheel, layout: &WheelLayout) -
         Number(0.85)
     )?;
     for (&exact, &display) in exact.iter().zip(&display) {
-        let (x1, y1) = wheel_point(layout.band_inner, exact);
-        let (cx, cy) = wheel_point(layout.band_inner, display);
-        let (x2, y2) = wheel_point(layout.planet_glyph + 13.0, display);
+        let (x1, y1) = layout.point(layout.band_inner, exact);
+        let (cx, cy) = layout.point(layout.band_inner, display);
+        let (x2, y2) = layout.point(layout.planet_glyph + 13.0, display);
         // Approach the glyph radially. A straight chord from a crowded
         // cluster can cross neighboring glyphs before reaching its target.
         writeln!(
@@ -249,7 +267,7 @@ fn write_planets(svg: &mut String, wheel: &crate::Wheel, layout: &WheelLayout) -
             svg,
             body_glyph(placement.body),
             body_fill(placement.body).map(|path| (path, theme.planet_glyph)),
-            wheel_point(layout.planet_glyph, longitude),
+            layout.point(layout.planet_glyph, longitude),
             PLANET_GLYPH_SCALE,
         )?;
     }
@@ -262,7 +280,7 @@ fn write_planets(svg: &mut String, wheel: &crate::Wheel, layout: &WheelLayout) -
         Number(9.5)
     )?;
     for (placement, &longitude) in wheel.placements.iter().zip(&display) {
-        let (x, y) = wheel_point(layout.label, longitude);
+        let (x, y) = layout.point(layout.label, longitude);
         // Keep the label narrower than the 28 px minimum center spacing.
         writeln!(
             svg,
@@ -285,8 +303,10 @@ fn write_planets(svg: &mut String, wheel: &crate::Wheel, layout: &WheelLayout) -
     writeln!(svg, "</g>")
 }
 
-fn wheel_point(radius: f64, longitude: f64) -> (f64, f64) {
-    point(CENTER, CENTER, radius, longitude)
+impl WheelLayout {
+    fn point(&self, radius: f64, longitude: f64) -> (f64, f64) {
+        point(CENTER, CENTER, radius, longitude - self.origin)
+    }
 }
 
 fn circle(svg: &mut String, radius: f64, fill: &str) -> fmt::Result {

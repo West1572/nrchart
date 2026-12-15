@@ -1,4 +1,8 @@
 pub(crate) struct Theme {
+    pub(crate) axis_asc: &'static str,
+    pub(crate) axis_mc: &'static str,
+    pub(crate) axis_stroke_width: f64,
+    pub(crate) cusp_stroke_width: f64,
     pub(crate) aspect_hard: &'static str,
     pub(crate) aspect_soft: &'static str,
     pub(crate) aspect_stroke_width: f64,
@@ -13,6 +17,10 @@ pub(crate) struct Theme {
 }
 
 pub(crate) const NEOREGUL: Theme = Theme {
+    axis_asc: "#CE3038",
+    axis_mc: "#206BC4",
+    axis_stroke_width: 2.8,
+    cusp_stroke_width: 0.7,
     aspect_hard: "#D62828",
     aspect_soft: "#2E9E44",
     aspect_stroke_width: 0.8,

@@ -1,0 +1,30 @@
+natal "full"
+  H1 132.5
+  H2 155
+  H3 183
+  H4 212
+  H5 253
+  H6 280
+  H7 312.5
+  H8 342
+  H9 3
+  H10 32
+  H11 73
+  H12 100
+
+  SUN 22:15 Leo
+  LUN 4:02 Pisces
+  MER 24:10 Leo R
+  VEN 17:48 Cancer
+  MAR 29:59 Scorpio
+  JUP 10:23 Taurus
+  SAT 23:15 Sagittarius R
+  URA 3:17 Aquarius
+  NEP 20:05 Pis
+  PLU 29:59 Taurus
+
+  SUN -CNJ- MER
+  LUN -SQR- PLU
+  SUN -TRI- SAT
+  MAR -OPP- PLU
+  MAR -SXT- URA

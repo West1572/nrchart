@@ -10,9 +10,12 @@ In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:800
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>NRChart Demo</title>
   <style>
-    body { font: 1rem system-ui, sans-serif; margin: 2rem auto; padding: 0 1rem; max-width: 72rem; }
+    body { font: 1rem system-ui, sans-serif; margin: 2rem auto; padding: 0 1rem; max-width: 98rem; }
     main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 2rem; }
     label { display: block; margin-bottom: .5rem; }
+    .presets { display: flex; align-items: baseline; gap: .5rem; margin-bottom: 1rem; }
+    .presets label { margin: 0; }
+    select, button { font: inherit; padding: .25rem .5rem; }
     textarea { box-sizing: border-box; width: 100%; min-height: 18rem; padding: .75rem; font: 1rem monospace; }
     #preview img { display: block; max-width: 100%; height: auto; }
     #diagnostics { color: #962525; }
@@ -22,9 +25,56 @@ In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:800
   <h1>NRChart Demo</h1>
   <main>
     <div>
+      <div class="presets">
+        <label for="preset">Example</label>
+        <select id="preset">
+          <option value="houses">Houses</option>
+          <option value="cosmogram">Cosmogram</option>
+        </select>
+        <button id="reset" type="button">Reset</button>
+      </div>
       <label for="source">Chart source</label>
-      <textarea id="source" spellcheck="false">
-natal "Example"
+      <textarea id="source" spellcheck="false"></textarea>
+      <div id="diagnostics" aria-live="polite"></div>
+    </div>
+    <div id="preview"></div>
+  </main>
+  <script type="module">
+    import init, { render } from '../pkg/nrchart_wasm.js';
+
+    const presets = {
+      houses: `natal "Natal chart with houses"
+  H1 259
+  H2 313
+  H3 341
+  H4 23
+  H5 48
+  H6 68
+  H7 79
+  H8 133
+  H9 161
+  H10 203
+  H11 228
+  H12 248
+
+  SUN 22:15 Leo
+  LUN 4:02 Pisces
+  MER 24:10 Leo R
+  VEN 17:48 Cancer
+  MAR 29:59 Scorpio
+  JUP 10:23 Taurus
+  SAT 23:15 Sagittarius R
+  URA 3:17 Aquarius
+  NEP 20:05 Pis
+  PLU 29:59 Taurus
+
+  SUN -CNJ- MER
+  LUN -SQR- PLU
+  SUN -TRI- SAT
+  MAR -OPP- PLU
+  MAR -SXT- URA
+`,
+      cosmogram: `natal "Example"
   SUN        23:15 Leo
   Moon        4:02 Pisces
   MER        24:10:44.30024 Leo R
@@ -43,19 +93,44 @@ natal "Example"
   Moon -90- LIL
   SUN -TRI- SAT
   MAR -180- PLU
-</textarea>
-      <div id="diagnostics" aria-live="polite"></div>
-    </div>
-    <div id="preview"></div>
-  </main>
-  <script type="module">
-    import init, { render } from '../pkg/nrchart_wasm.js';
-
+`,
+    };
+    const storageKey = 'nrchart.demo.draft';
+    const preset = document.querySelector('#preset');
     const source = document.querySelector('#source');
     const preview = document.querySelector('#preview');
     const diagnostics = document.querySelector('#diagnostics');
-    const image = new Image(600, 600);
+    const image = new Image();
     image.alt = 'NRChart preview';
+
+    preset.value = 'houses';
+    source.value = presets.houses;
+    try {
+      const draft = JSON.parse(localStorage.getItem(storageKey));
+      if (typeof draft?.source === 'string' && Object.hasOwn(presets, draft.preset)) {
+        preset.value = draft.preset;
+        source.value = draft.source;
+      }
+    } catch {
+      // Keep the default when storage is unavailable or the draft is corrupt.
+    }
+
+    function saveDraft() {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({ preset: preset.value, source: source.value }));
+      } catch {
+        // Editing and rendering still work with storage disabled.
+      }
+    }
+
+    function loadPreset() {
+      source.value = presets[preset.value];
+      source.dispatchEvent(new Event('input'));
+    }
+
+    source.addEventListener('input', saveDraft);
+    preset.addEventListener('change', loadPreset);
+    document.querySelector('#reset').addEventListener('click', loadPreset);
 
     function updatePreview() {
       diagnostics.replaceChildren();
