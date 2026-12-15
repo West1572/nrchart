@@ -7,6 +7,18 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Three-letter body codes, NorthNode, SouthNode and Lilith.
+- In-sign positions with seconds (`D:M:S`) and decimal fractions on the last component.
+- Explicit aspects by code or angle.
+- A layered cosmogram layout with an aspect circle and the NeoRegul logo on a centre disc.
+
+### Changed
+
+- **Breaking** — positions no longer accept `°`, `'` or `′`. Write `23:15 Leo` instead of `23°15' Leo`.
+- Body glyphs and labels now occupy a ring between the degree scale and the aspect circle.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added
