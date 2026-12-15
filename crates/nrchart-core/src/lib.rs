@@ -15,7 +15,7 @@ mod model;
 mod parser;
 
 pub use diagnostic::Diagnostic;
-pub use model::{Body, Chart, Longitude, Placement, Sign};
+pub use model::{Aspect, AspectKind, Body, BodyRef, Chart, Longitude, Placement, Sign, Wheel};
 pub use parser::parse;
 
 #[doc(hidden)]

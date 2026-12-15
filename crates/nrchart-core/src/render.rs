@@ -53,8 +53,12 @@ fn write_chart(svg: &mut String, chart: &Chart) -> fmt::Result {
 
     let layout = &WheelLayout::DEFAULT;
     write_wheel(svg, layout)?;
-    if !chart.placements.is_empty() {
-        write_planets(svg, chart, layout)?;
+    if let Some(wheel) = chart
+        .wheels
+        .first()
+        .filter(|wheel| !wheel.placements.is_empty())
+    {
+        write_planets(svg, wheel, layout)?;
     }
     writeln!(
         svg,
@@ -142,9 +146,9 @@ fn write_wheel(svg: &mut String, layout: &WheelLayout) -> fmt::Result {
     writeln!(svg, "</g>")
 }
 
-fn write_planets(svg: &mut String, chart: &Chart, layout: &WheelLayout) -> fmt::Result {
+fn write_planets(svg: &mut String, wheel: &crate::Wheel, layout: &WheelLayout) -> fmt::Result {
     let theme = &NEOREGUL;
-    let exact: Vec<_> = chart
+    let exact: Vec<_> = wheel
         .placements
         .iter()
         .map(|p| p.longitude.degrees())
@@ -176,7 +180,7 @@ fn write_planets(svg: &mut String, chart: &Chart, layout: &WheelLayout) -> fmt::
     svg.push_str("</g>\n");
 
     glyph_group(svg, "planets", theme.planet_glyph, PLANET_GLYPH_SCALE)?;
-    for (placement, &longitude) in chart.placements.iter().zip(&display) {
+    for (placement, &longitude) in wheel.placements.iter().zip(&display) {
         glyph(
             svg,
             body_glyph(placement.body),
@@ -192,7 +196,7 @@ fn write_planets(svg: &mut String, chart: &Chart, layout: &WheelLayout) -> fmt::
         theme.label,
         Number(9.5)
     )?;
-    for (placement, &longitude) in chart.placements.iter().zip(&display) {
+    for (placement, &longitude) in wheel.placements.iter().zip(&display) {
         let (x, y) = wheel_point(layout.label, longitude);
         // Keep the label narrower than the 28 px minimum center spacing.
         writeln!(

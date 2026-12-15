@@ -1,9 +1,32 @@
-use crate::{Body, Chart, Diagnostic, Longitude, Placement, Sign};
+//! v0.2 diagnostics, with sample tokens and line numbers:
+//!
+//! - expected header 'natal', misplaced header 'natal', unterminated title
+//! - unexpected 'extra' after header / title / placement / aspect
+//! - unknown body 'Earth', duplicate body 'SUN' (first defined on line 2)
+//! - expected position, invalid position '1e2', longitude 360 is out of range [0, 360)
+//! - expected sign, unknown sign 'Leon'
+//! - invalid degree 'x', invalid minute 'x', invalid second 'x'
+//! - degree 30 is out of range 0..=29; omit the sign for an absolute longitude
+//! - minute 60 is out of range 0..=59,
+//!   second 60 is out of range 0..=59 (fractional ranges use [0, 30) or [0, 60))
+//! - degree and minute marks are not supported; write 23:15 instead
+//! - expected body, unknown aspect '-XYZ-', unknown aspect angle 45
+//! - aspect refers to 'MAR', which is not placed
+//! - aspect of 'SUN' with itself
+//! - duplicate aspect 'SUN'–'MAR' (first defined on line 2)
 
-/// Parses an NRChart v0.1 source, collecting diagnostics in source order.
+use crate::{
+    Aspect, AspectKind, Body, BodyRef, Chart, Diagnostic, Longitude, Placement, Sign, Wheel,
+};
+
+/// Parses an NRChart v0.2 source, collecting diagnostics in source order.
 pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-    let mut chart = Chart::default();
+    let mut chart = Chart {
+        wheels: vec![Wheel::default()],
+        ..Chart::default()
+    };
+    let mut pending = Vec::new();
     let mut diagnostics = Vec::new();
     let mut first_meaningful_line = true;
     let mut body_lines = [None; Body::ALL.len()];
@@ -30,13 +53,29 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
             line.error(first.column, "misplaced header 'natal'");
             continue;
         }
-        if let Some(placement) = line.placement(first, &mut body_lines) {
-            chart.placements.push(placement);
+        let second = line.next_token();
+        if let Some(operator) = second.filter(|t| {
+            t.text.chars().count() >= 3 && t.text.starts_with('-') && t.text.ends_with('-')
+        }) {
+            pending.push((line.number, line.source, line.rest, first, operator));
+        } else if let Some(placement) = line.placement(first, second, &mut body_lines) {
+            chart.wheels[0].placements.push(placement);
         }
     }
 
     if first_meaningful_line {
         diagnostics.push(Diagnostic::new(1, 1, "expected header 'natal'"));
+    }
+    for (number, source, rest, first, operator) in pending {
+        let mut line = Line {
+            number,
+            source,
+            rest,
+            diagnostics: &mut diagnostics,
+        };
+        if let Some(aspect) = line.aspect(first, operator, &body_lines, &chart.aspects) {
+            chart.aspects.push(aspect);
+        }
     }
     if diagnostics.is_empty() {
         Ok(chart)
@@ -128,9 +167,100 @@ impl<'a> Line<'a, '_> {
         (!title.is_empty()).then(|| title.to_owned())
     }
 
+    fn endpoint(
+        &mut self,
+        token: Token<'_>,
+        body_lines: &[Option<usize>; Body::ALL.len()],
+    ) -> Option<BodyRef> {
+        let Some(body) = Body::from_name(token.text) else {
+            self.error(token.column, format!("unknown body '{}'", token.text));
+            return None;
+        };
+        if body_lines[body as usize].is_none() {
+            self.error(
+                token.column,
+                format!("aspect refers to '{}', which is not placed", token.text),
+            );
+        }
+        Some(BodyRef { wheel: 0, body })
+    }
+
+    fn aspect(
+        &mut self,
+        first: Token<'_>,
+        operator: Token<'_>,
+        body_lines: &[Option<usize>; Body::ALL.len()],
+        aspects: &[Aspect],
+    ) -> Option<Aspect> {
+        let errors_before = self.diagnostics.len();
+        let last = self.next_token();
+        if let Some(extra) = self.next_token() {
+            self.trailing(extra, "aspect");
+        }
+        let from = self.endpoint(first, body_lines);
+        let value = &operator.text[1..operator.text.len() - 1];
+        let kind = if ascii_digits(value) {
+            let kind = value
+                .parse()
+                .ok()
+                .filter(|_| value == "0" || !value.starts_with('0'))
+                .and_then(AspectKind::from_angle);
+            if kind.is_none() {
+                self.error(operator.column, format!("unknown aspect angle {value}"));
+            }
+            kind
+        } else {
+            let kind = AspectKind::from_code(value);
+            if kind.is_none() {
+                self.error(
+                    operator.column,
+                    format!("unknown aspect '{}'", operator.text),
+                );
+            }
+            kind
+        };
+        let Some(last) = last else {
+            self.error(operator.end_column(), "expected body");
+            return None;
+        };
+        let to = self.endpoint(last, body_lines)?;
+        let from = from?;
+        if from == to {
+            self.error(
+                last.column,
+                format!("aspect of '{}' with itself", first.text),
+            );
+            return None;
+        }
+        // Only valid declarations participate in unordered pair uniqueness.
+        if self.diagnostics.len() != errors_before {
+            return None;
+        }
+        if let Some(previous) = aspects
+            .iter()
+            .find(|a| (a.from == from && a.to == to) || (a.from == to && a.to == from))
+        {
+            self.error(
+                first.column,
+                format!(
+                    "duplicate aspect '{}'–'{}' (first defined on line {})",
+                    first.text, last.text, previous.line
+                ),
+            );
+            return None;
+        }
+        Some(Aspect {
+            from,
+            to,
+            kind: kind?,
+            line: self.number,
+        })
+    }
+
     fn placement(
         &mut self,
         first: Token<'a>,
+        position: Option<Token<'a>>,
         body_lines: &mut [Option<usize>; Body::ALL.len()],
     ) -> Option<Placement> {
         let body = Body::from_name(first.text);
@@ -149,17 +279,30 @@ impl<'a> Line<'a, '_> {
             self.error(first.column, format!("unknown body '{}'", first.text));
         }
 
-        let Some(position) = self.next_token() else {
+        let Some(position) = position else {
             self.error(first.end_column(), "expected position");
             return None;
         };
         let mut suffix = self.next_token();
-        let longitude = if let Some(separator) = position.text.find(['°', ':']) {
-            let degrees = self.sign_degrees(position, separator);
+        if position.text.contains(['°', '\'', '′']) {
+            let replacement = colon_suggestion(position.text);
+            self.error(
+                position.column,
+                format!("degree and minute marks are not supported; write {replacement} instead"),
+            );
+            return None;
+        }
+        let longitude = if position.text.contains(':') || suffix.is_some_and(|t| !is_retrograde(t))
+        {
             let sign = self.sign(&mut suffix, position.end_column());
-            degrees
-                .zip(sign)
-                .and_then(|((degree, minute), sign)| Longitude::from_sign(sign, degree, minute))
+            let parts = self.sign_degrees(position);
+            parts.zip(sign).and_then(|([d, m, s], sign)| {
+                let start = sign.start_longitude();
+                // Do not round a long decimal just below the sign boundary into the next sign.
+                Longitude::from_degrees(
+                    (start + d + m / 60.0 + s / 3600.0).min((start + 30.0).next_down()),
+                )
+            })
         } else {
             self.absolute_longitude(position)
         };
@@ -195,35 +338,46 @@ impl<'a> Line<'a, '_> {
         None
     }
 
-    fn sign_degrees(&mut self, token: Token<'_>, separator: usize) -> Option<(u8, u8)> {
-        let degree_text = &token.text[..separator];
-        let degree = self.angle_part(degree_text, token.column, "degree", 29)?;
-
-        if let Some(minutes) = token.text[separator..].strip_prefix('°') {
-            if minutes.is_empty() {
-                return Some((degree, 0));
+    fn sign_degrees(&mut self, token: Token<'_>) -> Option<[f64; 3]> {
+        let mut parts = token.text.splitn(3, ':').peekable();
+        let mut column = token.column;
+        let mut values = [0.0; 3];
+        for (value, (name, limit)) in
+            values
+                .iter_mut()
+                .zip([("degree", 30), ("minute", 60), ("second", 60)])
+        {
+            let Some(part) = parts.next() else { break };
+            let (whole, fraction) = part
+                .split_once('.')
+                .map_or((part, None), |(w, f)| (w, Some(f)));
+            if !ascii_digits(whole)
+                || fraction.is_some_and(|f| parts.peek().is_some() || !ascii_digits(f))
+            {
+                self.error(column, format!("invalid {name} '{part}'"));
+                return None;
             }
-            let minutes = minutes.strip_suffix(['\'', '′']).unwrap_or(minutes);
-            let minute = self.angle_part(minutes, token.column + separator + 1, "minute", 59)?;
-            Some((degree, minute))
-        } else {
-            let minutes = &token.text[separator + 1..];
-            let minute = self.angle_part(minutes, token.column + separator + 1, "minute", 59)?;
-            Some((degree, minute))
+            if whole.parse::<u8>().unwrap_or(u8::MAX) >= limit {
+                let range = if fraction.is_some() {
+                    format!("[0, {limit})")
+                } else {
+                    format!("0..={}", limit - 1)
+                };
+                let hint = if name == "degree" {
+                    "; omit the sign for an absolute longitude"
+                } else {
+                    ""
+                };
+                self.error(
+                    column,
+                    format!("{name} {part} is out of range {range}{hint}"),
+                );
+                return None;
+            }
+            *value = part.parse().expect("validated decimal component");
+            column += part.len() + 1;
         }
-    }
-
-    fn angle_part(&mut self, digits: &str, column: usize, name: &str, max: u8) -> Option<u8> {
-        if digits.len() > 2 || !ascii_digits(digits) {
-            self.error(column, format!("invalid {name} '{digits}'"));
-            return None;
-        }
-        let value: u8 = digits.parse().expect("one or two ASCII digits");
-        if value > max {
-            self.error(column, format!("{name} {digits} is out of range 0..={max}"));
-            return None;
-        }
-        Some(value)
+        Some(values)
     }
 
     fn absolute_longitude(&mut self, token: Token<'_>) -> Option<Longitude> {
@@ -253,6 +407,19 @@ impl<'a> Line<'a, '_> {
     }
 }
 
+fn colon_suggestion(text: &str) -> String {
+    let stripped = text.trim_end_matches(['\'', '′']);
+    if let Some((degree, minute)) = stripped.split_once(['°', ':']) {
+        if ascii_digits(degree) && (minute.is_empty() || ascii_digits(minute)) {
+            return format!("{degree}:{}", if minute.is_empty() { "00" } else { minute });
+        }
+    }
+    if ascii_digits(stripped) {
+        return format!("0:{stripped}");
+    }
+    "D:M".into()
+}
+
 fn ascii_digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
@@ -278,7 +445,7 @@ mod tests {
     fn parses_example() {
         let chart = parse(include_str!("../../../examples/example.nrchart")).unwrap();
         assert_eq!(chart.title.as_deref(), Some("Example"));
-        assert_eq!(chart.placements.len(), 10);
+        assert_eq!(chart.wheels[0].placements.len(), 10);
         let expected = [
             (Body::Sun, 143.25, false),
             (Body::Moon, 334.0 + 2.0 / 60.0, false),
@@ -291,12 +458,14 @@ mod tests {
             (Body::Neptune, 350.0 + 5.0 / 60.0, false),
             (Body::Pluto, 265.67, false),
         ];
-        for (placement, (body, degrees, retrograde)) in chart.placements.iter().zip(expected) {
+        for (placement, (body, degrees, retrograde)) in
+            chart.wheels[0].placements.iter().zip(expected)
+        {
             assert_eq!(placement.body, body);
             assert_eq!(placement.longitude.degrees(), degrees);
             assert_eq!(placement.retrograde, retrograde);
         }
-        let neptune = chart.placements[8].longitude;
+        let neptune = chart.wheels[0].placements[8].longitude;
         assert_eq!(
             (neptune.sign(), neptune.degree_in_sign(), neptune.minute()),
             (Sign::Pisces, 20, 5)
@@ -305,19 +474,31 @@ mod tests {
 
     #[test]
     fn parses_empty_chart() {
-        assert_eq!(parse("natal"), Ok(Chart::default()));
-        assert_eq!(parse("natal \"\""), Ok(Chart::default()));
+        assert_eq!(
+            parse("natal"),
+            Ok(Chart {
+                wheels: vec![Wheel::default()],
+                ..Chart::default()
+            })
+        );
+        assert_eq!(
+            parse("natal \"\""),
+            Ok(Chart {
+                wheels: vec![Wheel::default()],
+                ..Chart::default()
+            })
+        );
     }
 
     #[test]
     fn preserves_title_and_handles_lexical_rules() {
-        let chart = parse("\u{feff}%% before\r\n\tNaTaL\t\" é %%  title \t\"%% after\r\n\tpLuTo\t23°15′\tLEO\tr%% placement\r\nsun 143 R\r\n").unwrap();
+        let chart = parse("\u{feff}%% before\r\n\tNaTaL\t\" é %%  title \t\"%% after\r\n\tpLuTo\t23:15\tLEO\tr%% placement\r\nsun 143 R\r\n").unwrap();
         assert_eq!(chart.title.as_deref(), Some(" é %%  title \t"));
-        assert_eq!(chart.placements[0].body, Body::Pluto);
-        assert_eq!(chart.placements[0].longitude.degrees(), 143.25);
-        assert_eq!(chart.placements[1].body, Body::Sun);
-        assert_eq!(chart.placements[1].longitude.degrees(), 143.0);
-        assert!(chart
+        assert_eq!(chart.wheels[0].placements[0].body, Body::Pluto);
+        assert_eq!(chart.wheels[0].placements[0].longitude.degrees(), 143.25);
+        assert_eq!(chart.wheels[0].placements[1].body, Body::Sun);
+        assert_eq!(chart.wheels[0].placements[1].longitude.degrees(), 143.0);
+        assert!(chart.wheels[0]
             .placements
             .iter()
             .all(|placement| placement.retrograde));
@@ -325,26 +506,30 @@ mod tests {
 
     #[test]
     fn accepts_each_position_form() {
-        for position in [
-            "23°15' Leo",
-            "23°15′ Leo",
-            "23°15 Leo",
-            "23:15 Leo",
-            "143.25",
+        for (position, expected) in [
+            ("23 Leo", 143.0),
+            ("023:015:000 Leo", 143.25),
+            ("23:0 Leo", 143.0),
+            ("23:15 Leo", 143.25),
+            ("23:15:0 Leo", 143.25),
+            ("23.25 Leo", 143.25),
+            ("23:15.5 Leo", 143.0 + 15.5 / 60.0),
+            ("10:23:44.30024 TAU", 40.0 + 23.0 / 60.0 + 44.30024 / 3600.0),
+            ("01:02:03 Ari", 1.0 + 2.0 / 60.0 + 3.0 / 3600.0),
+            ("29.9999 TAU", 59.9999),
+            ("29:59:59.99 Ari", 29.0 + 59.0 / 60.0 + 59.99 / 3600.0),
+            ("000143", 143.0),
+            ("40.39563895600193", 40.39563895600193),
         ] {
             let chart = parse(&format!("natal\nSun {position}")).unwrap();
-            assert_eq!(chart.placements[0].longitude.degrees(), 143.25);
-        }
-        for position in ["23° Leo", "23:0 Leo", "23°0 Leo", "000143"] {
-            let chart = parse(&format!("natal\nSun {position}")).unwrap();
-            assert_eq!(chart.placements[0].longitude.degrees(), 143.0);
+            assert!((chart.wheels[0].placements[0].longitude.degrees() - expected).abs() < 1e-12);
         }
         let chart = parse("natal\nSun 359.999999999999999999999999\nMoon 0").unwrap();
         assert_eq!(
-            chart.placements[0].longitude.degrees(),
+            chart.wheels[0].placements[0].longitude.degrees(),
             360.0_f64.next_down()
         );
-        assert_eq!(chart.placements[1].longitude.degrees(), 0.0);
+        assert_eq!(chart.wheels[0].placements[1].longitude.degrees(), 0.0);
     }
 
     #[test]
@@ -380,28 +565,56 @@ mod tests {
     fn reports_missing_and_unknown_placement_parts() {
         assert_errors("natal\nSun\t", &[(2, 4, "expected position")]);
         assert_errors("natal\nSun %% note", &[(2, 4, "expected position")]);
-        assert_errors("natal\nSun 23° ", &[(2, 8, "expected sign")]);
-        assert_errors("natal\nSun 23°15′ %% note", &[(2, 11, "expected sign")]);
-        assert_errors("natal\nSun 23° R", &[(2, 9, "expected sign")]);
-        assert_errors("natal\nSun 23°15′ Leon", &[(2, 12, "unknown sign 'Leon'")]);
+        assert_errors("natal\nSun 23:0 ", &[(2, 9, "expected sign")]);
+        assert_errors("natal\nSun 23:15 %% note", &[(2, 10, "expected sign")]);
+        assert_errors("natal\nSun 23:0 R", &[(2, 10, "expected sign")]);
+        assert_errors("natal\nSun 23:15 Leon", &[(2, 11, "unknown sign 'Leon'")]);
         assert_errors(
             "natal\nSun 143 Leo",
-            &[(2, 9, "unexpected 'Leo' after placement")],
+            &[(
+                2,
+                5,
+                "degree 143 is out of range 0..=29; omit the sign for an absolute longitude",
+            )],
         );
         assert_errors(
-            "natal\n\tSun 23°15′ Leo r foo bar",
-            &[(2, 19, "unexpected 'foo' after placement")],
+            "natal\n\tSun 23:15 Leo r foo bar",
+            &[(2, 18, "unexpected 'foo' after placement")],
         );
+    }
+
+    #[test]
+    fn numbers_with_signs_are_in_sign_degrees() {
+        assert_errors(
+            "natal\nJUP 30 Tau\nVEN 40.3 TAU",
+            &[
+                (
+                    2,
+                    5,
+                    "degree 30 is out of range 0..=29; omit the sign for an absolute longitude",
+                ),
+                (
+                    3,
+                    5,
+                    "degree 40.3 is out of range [0, 30); omit the sign for an absolute longitude",
+                ),
+            ],
+        );
+        assert!(parse("natal\nJUP 30\nVEN 40.3").is_ok());
     }
 
     #[test]
     fn reports_out_of_range_parts() {
         assert_errors(
-            "natal\nSun 30°75′ Leo",
-            &[(2, 5, "degree 30 is out of range 0..=29")],
+            "natal\nSun 30:75 Leo",
+            &[(
+                2,
+                5,
+                "degree 30 is out of range 0..=29; omit the sign for an absolute longitude",
+            )],
         );
         assert_errors(
-            "natal\nSun 23°75′ Leo",
+            "natal\nSun 23:75 Leo",
             &[(2, 8, "minute 75 is out of range 0..=59")],
         );
         assert_errors(
@@ -423,13 +636,16 @@ mod tests {
             assert_errors(&format!("natal\nSun {position}"), &[(2, 5, &message)]);
         }
         for (position, column, message) in [
-            ("023°", 5, "invalid degree '023'"),
-            ("°15", 5, "invalid degree ''"),
-            ("23°015", 8, "invalid minute '015'"),
-            ("23:15′", 8, "invalid minute '15′'"),
-            ("23°′", 8, "invalid minute ''"),
+            (":15", 5, "invalid degree ''"),
             ("23:", 8, "invalid minute ''"),
-            ("23°９", 8, "invalid minute '９'"),
+            ("23:９", 8, "invalid minute '９'"),
+            ("1.5:2", 5, "invalid degree '1.5'"),
+            ("1:2.5:3", 7, "invalid minute '2.5'"),
+            ("1:2:3:4", 9, "invalid second '3:4'"),
+            ("1:2:60", 9, "second 60 is out of range 0..=59"),
+            ("30.1:0", 5, "invalid degree '30.1'"),
+            ("1:60.5", 7, "minute 60.5 is out of range [0, 60)"),
+            ("1:2:60.1", 9, "second 60.1 is out of range [0, 60)"),
         ] {
             assert_errors(
                 &format!("natal\nSun {position} Leo"),
@@ -441,7 +657,7 @@ mod tests {
     #[test]
     fn collects_independent_line_errors_in_order() {
         assert_errors(
-            "natal\nSunn 34\nMoon 23°75′ Leo\nMercury 360",
+            "natal\nSunn 34\nMoon 23:75 Leo\nMercury 360",
             &[
                 (2, 1, "unknown body 'Sunn'"),
                 (3, 9, "minute 75 is out of range 0..=59"),
@@ -453,13 +669,153 @@ mod tests {
     #[test]
     fn collects_independent_errors_on_a_line_and_recovers_from_missing_header() {
         assert_errors(
-            "\tSunn 30°75′ Leon r foo\nMoon 0",
+            "\tSunn 30:75 Leon r foo\nMoon 0",
             &[
                 (1, 1, "expected header 'natal'"),
                 (1, 2, "unknown body 'Sunn'"),
-                (1, 7, "degree 30 is out of range 0..=29"),
-                (1, 14, "unknown sign 'Leon'"),
-                (1, 21, "unexpected 'foo' after placement"),
+                (
+                    1,
+                    7,
+                    "degree 30 is out of range 0..=29; omit the sign for an absolute longitude",
+                ),
+                (1, 13, "unknown sign 'Leon'"),
+                (1, 20, "unexpected 'foo' after placement"),
+            ],
+        );
+    }
+
+    #[test]
+    fn rejects_removed_marks_at_position_start() {
+        for (position, suggestion) in [
+            ("23°15'", "23:15"),
+            ("23°15′", "23:15"),
+            ("4°02", "4:02"),
+            ("4°", "4:00"),
+            ("1:2′", "1:2"),
+            ("5'", "0:5"),
+            ("x°", "D:M"),
+        ] {
+            assert_errors(
+                &format!("natal\n  LUN {position} Leo"),
+                &[(
+                    2,
+                    7,
+                    &format!(
+                        "degree and minute marks are not supported; write {suggestion} instead"
+                    ),
+                )],
+            );
+        }
+        assert_errors("natal\nSUN 23:15", &[(2, 10, "expected sign")]);
+    }
+
+    #[test]
+    fn resolves_mixed_references_in_source_order() {
+        let chart = parse("natal\r\nNorthNode -sQr- LUN %% forward\r\nNOD 0 R\r\nMoon 1\r\nSouthNode 2 r\r\nLIL 3 R\r\nLilith -60- SND").unwrap();
+        assert_eq!(chart.wheels.len(), 1);
+        assert_eq!(chart.wheels[0].placements.len(), 4);
+        assert!(chart.wheels[0]
+            .placements
+            .iter()
+            .filter(|p| p.body != Body::Moon)
+            .all(|p| p.retrograde));
+        assert_eq!(
+            chart.aspects,
+            [
+                Aspect {
+                    from: BodyRef {
+                        wheel: 0,
+                        body: Body::NorthNode
+                    },
+                    to: BodyRef {
+                        wheel: 0,
+                        body: Body::Moon
+                    },
+                    kind: AspectKind::Square,
+                    line: 2
+                },
+                Aspect {
+                    from: BodyRef {
+                        wheel: 0,
+                        body: Body::Lilith
+                    },
+                    to: BodyRef {
+                        wheel: 0,
+                        body: Body::SouthNode
+                    },
+                    kind: AspectKind::Sextile,
+                    line: 7
+                },
+            ]
+        );
+        assert_eq!(parse("natal\nNOD 1").unwrap().wheels[0].placements.len(), 1);
+        for kind in AspectKind::ALL {
+            for op in [kind.code().to_owned(), kind.angle().to_string()] {
+                assert_eq!(
+                    parse(&format!("natal\nSUN 1\nMAR 2\nSUN -{op}- MAR"))
+                        .unwrap()
+                        .aspects[0]
+                        .kind,
+                    kind
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_aspects_do_not_participate_in_duplicate_checks() {
+        let source =
+            "natal\nSUN -SQR- MAR\nSUN -XYZ- MAR\nSUN -45- MAR\nSUN -sqr- MAR extra\nSUN 1\nMAR 2";
+        assert_errors(
+            source,
+            &[
+                (3, 5, "unknown aspect '-XYZ-'"),
+                (4, 5, "unknown aspect angle 45"),
+                (5, 15, "unexpected 'extra' after aspect"),
+            ],
+        );
+        let source = "natal\nSUN 1\nMAR 2\nSUN -90- MAR extra\nMAR -60- SUN\nSUN -0- LUN\nLUN -0- SUN\nSUN -0- SUN\nSUN -0- SUN";
+        assert_errors(
+            source,
+            &[
+                (4, 14, "unexpected 'extra' after aspect"),
+                (6, 9, "aspect refers to 'LUN', which is not placed"),
+                (7, 1, "aspect refers to 'LUN', which is not placed"),
+                (8, 9, "aspect of 'SUN' with itself"),
+                (9, 9, "aspect of 'SUN' with itself"),
+            ],
+        );
+    }
+
+    #[test]
+    fn reports_aspect_errors_in_source_order() {
+        assert_errors(
+            "natal\nSUN 1\nMAR 2\nSUN -090- MAR",
+            &[(4, 5, "unknown aspect angle 090")],
+        );
+        let source = "natal\n  SUN -XYZ- MAR\nSUN -45- Moon\nSUN 1\nMoon 2\nSUN -0- SUN\nLUN -90- SUN\n SUN -TRI- Moon\nSUN -60-\nSUN -90- LUN extra";
+        assert_errors(
+            source,
+            &[
+                (2, 7, "unknown aspect '-XYZ-'"),
+                (2, 13, "aspect refers to 'MAR', which is not placed"),
+                (3, 5, "unknown aspect angle 45"),
+                (6, 9, "aspect of 'SUN' with itself"),
+                (
+                    8,
+                    2,
+                    "duplicate aspect 'SUN'–'Moon' (first defined on line 7)",
+                ),
+                (9, 9, "expected body"),
+                (10, 14, "unexpected 'extra' after aspect"),
+            ],
+        );
+        assert_errors(
+            "natal\nnatal.SUN 1\nMAR -0- natal.LUN",
+            &[
+                (2, 1, "unknown body 'natal.SUN'"),
+                (3, 1, "aspect refers to 'MAR', which is not placed"),
+                (3, 9, "unknown body 'natal.LUN'"),
             ],
         );
     }

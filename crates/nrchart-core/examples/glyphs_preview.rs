@@ -1,9 +1,7 @@
 //! Run with cargo run -p nrchart-core --example glyphs_preview.
 //! Writes glyphs-preview.svg in the current directory.
 
-use nrchart_core::glyphs::{
-    body_glyph, sign_glyph, ASPECT_PATHS, LILITH_PATH, NORTH_NODE_PATH, SOUTH_NODE_PATH,
-};
+use nrchart_core::glyphs::{body_glyph, sign_glyph, ASPECT_PATHS};
 use nrchart_core::{Body, Sign};
 use std::fmt::Write as _;
 use std::{fs, io};
@@ -27,11 +25,6 @@ fn preview() -> String {
     let signs = Sign::ALL.map(|sign| (sign.name(), sign_glyph(sign)));
     let bodies = Body::ALL.map(|body| (body.name(), body_glyph(body)));
 
-    let points = [
-        ("North Node", NORTH_NODE_PATH),
-        ("South Node", SOUTH_NODE_PATH),
-        ("Lilith", LILITH_PATH),
-    ];
     let aspects = [
         ("Conjunction", ASPECT_PATHS[0]),
         ("Sextile", ASPECT_PATHS[1]),
@@ -40,12 +33,7 @@ fn preview() -> String {
         ("Opposition", ASPECT_PATHS[4]),
     ];
 
-    for (glyphs, top) in [
-        (&signs[..], 38),
-        (&bodies[..], 244),
-        (&points[..], 424),
-        (&aspects[..], 544),
-    ] {
+    for (glyphs, top) in [(&signs[..], 38), (&bodies[..], 244), (&aspects[..], 544)] {
         for (index, &(name, path)) in glyphs.iter().enumerate() {
             let x = 56 + index % 6 * 128;
             let y = top + index / 6 * 90;
@@ -60,13 +48,7 @@ fn preview() -> String {
         }
     }
 
-    for (index, (_, path)) in signs
-        .into_iter()
-        .chain(bodies)
-        .chain(points)
-        .chain(aspects)
-        .enumerate()
-    {
+    for (index, (_, path)) in signs.into_iter().chain(bodies).chain(aspects).enumerate() {
         let x = 18 + index * 26;
         write_glyph(&mut svg, x, 665, 25, path);
         write_glyph(&mut svg, x + 4, 733, 16, path);
@@ -77,6 +59,7 @@ fn preview() -> String {
 
 #[test]
 fn preview_includes_new_glyphs_at_each_size() {
+    use nrchart_core::glyphs::{LILITH_PATH, NORTH_NODE_PATH, SOUTH_NODE_PATH};
     let svg = preview();
     for path in [NORTH_NODE_PATH, SOUTH_NODE_PATH, LILITH_PATH]
         .into_iter()
