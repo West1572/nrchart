@@ -7,17 +7,25 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
 ### Added
 
-- Three-letter body codes, NorthNode, SouthNode and Lilith.
+- NRChart v0.2 language specification.
+- Three-letter body codes.
+- NorthNode, SouthNode and Lilith with original glyphs.
 - In-sign positions with seconds (`D:M:S`) and decimal fractions on the last component.
 - Explicit aspects by code or angle.
+- Aspect lines in classic colours (red for squares and oppositions, green for sextiles and trines) and green dots for conjunctions.
 - A layered cosmogram layout with an aspect circle and the NeoRegul logo on a centre disc.
+- Conformance suite v0.2 with example inputs and expected SVGs.
+- `NOTICE` and a trademark note for the NeoRegul name and logo.
 
 ### Changed
 
 - **Breaking** — positions no longer accept `°`, `'` or `′`. Write `23:15 Leo` instead of `23°15' Leo`.
-- Body glyphs and labels now occupy a ring between the degree scale and the aspect circle.
+- **Breaking** — the chart model now stores a list of wheels and explicit aspects. v0.2 supports one wheel.
+- Adjusted the layout radii to fit body glyphs and labels between the degree scale and the aspect circle.
 
 ## [0.1.0] - 2026-12-14
 
@@ -32,5 +40,6 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - WebAssembly package for browser use.
 - Conformance suite with example inputs and expected SVGs.
 
-[Unreleased]: https://github.com/West1572/nrchart/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/West1572/nrchart/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/West1572/nrchart/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/West1572/nrchart/releases/tag/v0.1.0
