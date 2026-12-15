@@ -7,6 +7,10 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- NRChart v0.3 language specification covering house cusps and axes, minor aspects, orb validation and aspect glyphs.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
