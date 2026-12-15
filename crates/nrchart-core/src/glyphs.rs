@@ -1,4 +1,4 @@
-//! Original zodiac and planet glyphs on a shared 100 × 100 view box.
+//! Original zodiac, body and aspect glyphs on a shared 100 × 100 view box.
 //!
 //! Draw with no fill, round caps and joins, and a stroke width of 7 units.
 
@@ -56,6 +56,31 @@ pub(crate) const BODY_PATHS: [&str; 10] = [
     "M 50 13 A 12 12 0 1 1 50 37 A 12 12 0 1 1 50 13 Z M 25 28 C 25 63 75 63 75 28 M 50 54 L 50 87 M 34 72 L 66 72",
 ];
 
+/// North lunar node, with a circle at each foot of the arch.
+pub const NORTH_NODE_PATH: &str = "M 36 73 C 9 44 24 16 50 16 C 76 16 91 44 64 73 M 36 73 A 11 11 0 1 1 14 73 A 11 11 0 1 1 36 73 Z M 64 73 A 11 11 0 1 1 86 73 A 11 11 0 1 1 64 73 Z";
+
+/// South lunar node, the vertical reflection of the North Node.
+pub const SOUTH_NODE_PATH: &str = "M 36 27 C 9 56 24 84 50 84 C 76 84 91 56 64 27 M 36 27 A 11 11 0 1 1 14 27 A 11 11 0 1 1 36 27 Z M 64 27 A 11 11 0 1 1 86 27 A 11 11 0 1 1 64 27 Z";
+
+/// Black Moon Lilith, a left-facing crescent above a cross.
+pub const LILITH_PATH: &str =
+    "M 35 17 A 24 24 0 1 1 35 53 A 20 20 0 0 0 35 17 Z M 50 59 L 50 87 M 35 73 L 65 73";
+
+/// Conjunction, sextile, square, trine and opposition.
+/// Reserved for future use. The v0.2 renderer does not draw aspect glyphs.
+pub const ASPECT_PATHS: [&str; 5] = [
+    // Conjunction
+    "M 58 64 A 22 22 0 1 1 14 64 A 22 22 0 1 1 58 64 Z M 52 48 L 86 14",
+    // Sextile
+    "M 13 50 L 87 50 M 31 17 L 69 83 M 31 83 L 69 17",
+    // Square
+    "M 18 18 L 82 18 L 82 82 L 18 82 Z",
+    // Trine
+    "M 50 16 L 88 82 L 12 82 Z",
+    // Opposition
+    "M 44 71 A 15 15 0 1 1 14 71 A 15 15 0 1 1 44 71 Z M 40 60 L 60 40 M 56 29 A 15 15 0 1 1 86 29 A 15 15 0 1 1 56 29 Z",
+];
+
 /// Returns the SVG path data for a zodiac sign.
 pub fn sign_glyph(sign: Sign) -> &'static str {
     SIGN_PATHS[sign.index()]
@@ -72,7 +97,10 @@ pub fn body_glyph(body: Body) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{body_glyph, sign_glyph, Body, Sign, BODY_PATHS, SIGN_PATHS};
+    use super::{
+        body_glyph, sign_glyph, Body, Sign, ASPECT_PATHS, BODY_PATHS, LILITH_PATH, NORTH_NODE_PATH,
+        SIGN_PATHS, SOUTH_NODE_PATH,
+    };
 
     #[test]
     fn typed_lookups_match_canonical_path_order() {
@@ -86,7 +114,12 @@ mod tests {
 
     #[test]
     fn all_glyphs_have_valid_path_data() {
-        for path in SIGN_PATHS.into_iter().chain(BODY_PATHS) {
+        for path in SIGN_PATHS
+            .into_iter()
+            .chain(BODY_PATHS)
+            .chain([NORTH_NODE_PATH, SOUTH_NODE_PATH, LILITH_PATH])
+            .chain(ASPECT_PATHS)
+        {
             // The authored paths separate every command and number with whitespace.
             let mut tokens = path.split_ascii_whitespace();
             assert!(matches!(tokens.clone().next(), Some("M" | "m")), "{path}");
@@ -113,6 +146,10 @@ mod tests {
                             && fraction.bytes().all(|byte| byte.is_ascii_digit())
                             && (!token.contains('.') || !fraction.is_empty()),
                         "Invalid number {token} in {path}"
+                    );
+                    assert!(
+                        token.parse::<f64>().unwrap() <= 100.0,
+                        "Out of bounds in {path}"
                     );
                     if command == "A" && matches!(index, 3 | 4) {
                         assert!(matches!(token, "0" | "1"), "Invalid arc flag in {path}");
