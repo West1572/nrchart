@@ -10,6 +10,7 @@
 mod diagnostic;
 #[doc(hidden)]
 pub mod glyphs;
+mod logo;
 mod model;
 mod parser;
 

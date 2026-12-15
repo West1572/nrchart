@@ -1,21 +1,40 @@
 //! Wheel geometry and collision spreading in SVG coordinates.
 
-/// Outer edge of the zodiac band, leaving an 8 px margin on a 600 px canvas.
-pub const BAND_OUTER_RADIUS: f64 = 292.0;
-/// Inner edge of the zodiac band and outer edge of the degree scale.
-pub const BAND_INNER_RADIUS: f64 = 254.0;
+/// Layer radii in SVG units, from the outside of the wheel inward.
+pub struct WheelLayout {
+    /// Outer edge of the zodiac band.
+    pub band_outer: f64,
+    /// Inner edge of the band and start of the degree scale.
+    pub band_inner: f64,
+    /// Planet glyph centres.
+    pub planet_glyph: f64,
+    /// Position label centres.
+    pub label: f64,
+    /// Circle for aspect endpoints at exact longitudes.
+    pub aspect: f64,
+    /// Disc masking the centre of the aspect lines.
+    pub logo: f64,
+}
+
+impl WheelLayout {
+    /// Layout for the 600 × 600 view box.
+    pub const DEFAULT: Self = Self {
+        band_outer: 292.0,
+        band_inner: 254.0,
+        planet_glyph: 225.0,
+        label: 200.0,
+        // Allow 14 px for a retrograde marker and 6 px of clearance.
+        aspect: 180.0,
+        logo: 62.5,
+    };
+}
+
 /// Inward tick length at a 1° division.
 pub const TICK_LENGTH_1_DEG: f64 = 6.0;
 /// Inward tick length at a 5° division.
 pub const TICK_LENGTH_5_DEG: f64 = 10.0;
 /// Inward tick length at a 10° division.
 pub const TICK_LENGTH_10_DEG: f64 = 14.0;
-/// Planet glyph center radius, 15 px inside the longest ticks.
-pub const PLANET_GLYPH_RADIUS: f64 = 225.0;
-/// Planet label ring, 25 px inside the glyph ring.
-pub const LABEL_RADIUS: f64 = 200.0;
-/// Inner edge of the planet area, leaving 24 px inside the label ring.
-pub const INNER_DISC_RADIUS: f64 = 176.0;
 /// Default angular gap in degrees. At 8°, adjacent centers are about 31 px
 /// apart on the glyph ring and 28 px apart on the label ring, even in a
 /// ten-body cluster. The 25 px radial separation gives labels their own row.
