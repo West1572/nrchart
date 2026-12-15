@@ -195,17 +195,14 @@ impl fmt::Display for Body {
 }
 
 const MINUTES_PER_SIGN: u32 = 30 * 60;
-const MINUTES_PER_CIRCLE: u32 = 12 * MINUTES_PER_SIGN;
 
-/// An ecliptic longitude in degrees, normalized to the interval [0, 360).
-///
-/// Sign, degree, and minute are derived from the same whole arc-minute count.
-/// That count is floored after adding an epsilon of one millionth of an
-/// arc-minute to compensate for floating-point error, then wrapped at 360°.
-/// For example, 29.9999° gives Aries 29°59′, and a longitude within the
-/// epsilon below 360° gives Aries 0°00′.
+/// An ecliptic longitude in [0, 360) and its truncated display position.
+/// Source decimals can round across a minute boundary when converted to f64.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Longitude(f64);
+pub struct Longitude {
+    degrees: f64,
+    whole_minutes: u32,
+}
 
 impl Longitude {
     /// Normalizes finite degrees into [0, 360). Returns `None` for non-finite input.
@@ -214,11 +211,19 @@ impl Longitude {
             return None;
         }
         let normalized = degrees.rem_euclid(360.0);
-        Some(Self(if normalized == 360.0 || normalized == 0.0 {
+        let degrees = if normalized == 360.0 || normalized == 0.0 {
             0.0
         } else {
             normalized
-        }))
+        };
+        // Compare with the canonical representation of the nearest whole minute
+        // so every minute constructed as n / 60 round-trips.
+        let nearest = (degrees * 60.0).round() as u32;
+        let whole_minutes = nearest - u32::from(degrees < f64::from(nearest) / 60.0);
+        Some(Self {
+            degrees,
+            whole_minutes,
+        })
     }
 
     /// Constructs a longitude from a sign, degree (0–29), and minute (0–59).
@@ -230,31 +235,36 @@ impl Longitude {
         }
         let minutes =
             sign.index() as u32 * MINUTES_PER_SIGN + u32::from(degree) * 60 + u32::from(minute);
-        Some(Self(f64::from(minutes) / 60.0))
+        Some(Self {
+            degrees: f64::from(minutes) / 60.0,
+            whole_minutes: minutes,
+        })
     }
 
     /// Returns the stored longitude in decimal degrees.
     pub fn degrees(self) -> f64 {
-        self.0
+        self.degrees
     }
 
     /// Returns the zodiac sign of the whole arc-minute position.
     pub fn sign(self) -> Sign {
-        Sign::ALL[(self.whole_minutes() / MINUTES_PER_SIGN) as usize]
+        Sign::ALL[(self.whole_minutes / MINUTES_PER_SIGN) as usize]
     }
 
     /// Returns the degree within the sign, from 0 to 29.
     pub fn degree_in_sign(self) -> u8 {
-        (self.whole_minutes() % MINUTES_PER_SIGN / 60) as u8
+        (self.whole_minutes % MINUTES_PER_SIGN / 60) as u8
     }
 
     /// Returns the arc-minute within the degree, from 0 to 59.
     pub fn minute(self) -> u8 {
-        (self.whole_minutes() % 60) as u8
+        (self.whole_minutes % 60) as u8
     }
 
-    fn whole_minutes(self) -> u32 {
-        ((self.0 * 60.0 + 1e-6).floor() as u32) % MINUTES_PER_CIRCLE
+    pub(crate) fn with_source_minutes(mut self, minutes: u32) -> Self {
+        debug_assert!(minutes < 12 * MINUTES_PER_SIGN);
+        self.whole_minutes = minutes;
+        self
     }
 }
 
@@ -383,7 +393,7 @@ mod tests {
             (29.9999, (Sign::Aries, 29, 59)),
             (30.0, (Sign::Taurus, 0, 0)),
             (359.999, (Sign::Pisces, 29, 59)),
-            (360.0 - 1e-9, (Sign::Aries, 0, 0)),
+            (360.0 - 1e-9, (Sign::Pisces, 29, 59)),
         ] {
             assert_eq!(
                 position(Longitude::from_degrees(degrees).unwrap()),

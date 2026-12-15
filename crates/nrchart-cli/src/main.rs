@@ -104,6 +104,19 @@ fn main() -> ExitCode {
     }
 }
 
+fn same_file(input: &Path, output: &Path) -> bool {
+    if input == output {
+        return true;
+    }
+    #[cfg(unix)]
+    if let (Ok(a), Ok(b)) = (input.metadata(), output.metadata()) {
+        use std::os::unix::fs::MetadataExt;
+        // Canonical paths alone miss hard links.
+        return (a.dev(), a.ino()) == (b.dev(), b.ino());
+    }
+    matches!((input.canonicalize(), output.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
 fn run(input: &Path, action: Action<'_>) -> ExitCode {
     let mut source = String::new();
     let input_name = if input.as_os_str() == "-" {
@@ -112,6 +125,18 @@ fn run(input: &Path, action: Action<'_>) -> ExitCode {
         }
         "<stdin>".into()
     } else {
+        if let Action::Render {
+            output: Some(output),
+        } = action
+        {
+            if same_file(input, output) {
+                eprintln!(
+                    "error: output would overwrite the input file '{}'",
+                    input.display()
+                );
+                return ExitCode::from(2);
+            }
+        }
         let path = input.to_string_lossy();
         match fs::read_to_string(input) {
             Ok(text) => source = text,

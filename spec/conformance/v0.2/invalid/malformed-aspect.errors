@@ -1,0 +1,3 @@
+4:5: malformed aspect '-SQR'; write it as -SQR- or -90-
+5:5: malformed aspect '-'; write it as -SQR- or -90-
+6:5: malformed aspect 'SQR-'; write it as -SQR- or -90-

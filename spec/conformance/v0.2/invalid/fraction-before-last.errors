@@ -1,1 +1,1 @@
-2:5: invalid degree '12.5'
+2:5: only the last component may have a fraction

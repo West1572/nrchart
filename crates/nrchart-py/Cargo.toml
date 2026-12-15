@@ -13,6 +13,3 @@ publish = false
 [lib]
 name = "nrchart_py"
 crate-type = ["cdylib", "rlib"]
-
-[dependencies]
-nrchart-core.workspace = true
