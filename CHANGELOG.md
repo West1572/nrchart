@@ -7,9 +7,27 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 ### Added
 
-- NRChart v0.3 language specification covering house cusps and axes, minor aspects, orb validation and aspect glyphs.
+- Optional house cusps (`H1` through `H12`) with cusp labels and highlighted axes. Supply all twelve in order to place the Ascendant at 9 o'clock.
+- Semi-sextile (`SSX`, 30°) and quincunx (`QNX`, 150°) aspects with violet lines.
+- Glyphs on aspect lines that stay clear of the centre logo and leave house axes and cusps unbroken. Conjunctions remain green dots.
+- v0.3 language specification, conformance suite, illustrated guide and browser demo examples.
+
+### Changed
+
+- **Breaking** — declared aspects outside their allowed orbs now fail validation. The maximum deviation is 10° for major aspects and 3° for minor aspects, inclusive.
+- **Breaking** — Rust callers constructing a `Wheel` must supply `houses` (use `None` for a cosmogram). Exhaustive matches on `AspectKind` must handle both new minor aspects.
+- Lilith now uses a filled glyph.
+
+### Fixed
+
+- **Breaking** — `nrchart render` refuses to overwrite its input, even through a link to the same file, and exits with code 2.
+- Truncate display minutes from the source digits so positions just below a minute boundary keep the correct label.
+- Preserve empty quoted titles in SVG.
+- Report malformed aspect operators once, improve position diagnostics and continue checking the line after unsupported degree or minute marks. Failed placements no longer reserve a body.
 
 ## [0.2.0] - 2026-12-15
 
@@ -44,6 +62,7 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - WebAssembly package for browser use.
 - Conformance suite with example inputs and expected SVGs.
 
-[Unreleased]: https://github.com/West1572/nrchart/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/West1572/nrchart/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/West1572/nrchart/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/West1572/nrchart/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/West1572/nrchart/releases/tag/v0.1.0
