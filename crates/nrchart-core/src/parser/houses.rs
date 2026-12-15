@@ -118,21 +118,21 @@ impl Declarations {
 
 #[cfg(test)]
 mod tests {
-    use crate::{parse, render, Diagnostic};
+    use crate::{parse, Diagnostic};
 
     const SET: &str = "h1 0 Sag\nH2 240.00000000000003\nH3 300\nH4 330\nH5 0\nH6 0.000000000000001\nH7 60\nH8 95.1667\nH9 120\nH10 0:30:0.5 Vir\nH11 180\nH12 239.99999999999997\n";
 
     #[test]
     fn mixed_lines_wrap_and_tiny_gaps() {
-        let plain = "natal\nSUN 0\nSUN -SQR- MAR\nMAR 90\n";
+        // Keep the aspect on the same source line in both charts.
+        let plain = "natal\n\n\nSUN 0\nSUN -SQR- MAR\nMAR 90\n";
         let source = format!(
             "natal\n{}MAR 90\n",
             SET.replace("H3", "SUN 0\nSUN -SQR- MAR\nH3")
         );
-        assert!(parse(plain).unwrap().wheels[0].houses.is_none());
-        assert_eq!(render(&source).unwrap(), render(plain).unwrap());
-        let chart = parse(&source).unwrap();
-        let houses = chart.wheels[0].houses.as_ref().unwrap();
+        let mut chart = parse(&source).unwrap();
+        let houses = chart.wheels[0].houses.take().unwrap();
+        assert_eq!(chart, parse(plain).unwrap());
         assert_eq!(houses.cusp(0), None);
         assert_eq!(houses.cusp(13), None);
         assert_eq!(houses.cusp(1).unwrap().degrees(), 240.0);

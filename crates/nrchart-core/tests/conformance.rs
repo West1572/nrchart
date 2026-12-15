@@ -146,6 +146,22 @@ fn diagnostic_diff(expected: &[u8], actual: &str) -> String {
 }
 
 #[test]
+fn valid_houses() {
+    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/conformance/v0.3/valid");
+    for entry in fs::read_dir(suite).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("house-")
+        {
+            check_file(&path, false, false).unwrap();
+        }
+    }
+}
+
+#[test]
 fn invalid_houses() {
     let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/conformance/v0.3/invalid");
     for entry in fs::read_dir(suite).unwrap() {

@@ -2,6 +2,8 @@
 
 /// Layer radii in SVG units, from the outside of the wheel inward.
 pub struct WheelLayout {
+    /// Longitude at nine o'clock (the Ascendant when houses are present).
+    pub origin: f64,
     /// Outer edge of the zodiac band.
     pub band_outer: f64,
     /// Inner edge of the band and start of the degree scale.
@@ -19,6 +21,7 @@ pub struct WheelLayout {
 impl WheelLayout {
     /// Layout for the 600 × 600 view box.
     pub const DEFAULT: Self = Self {
+        origin: 0.0,
         band_outer: 292.0,
         band_inner: 254.0,
         planet_glyph: 225.0,
