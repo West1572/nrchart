@@ -1,16 +1,28 @@
 use std::{fs, path::Path};
 
 #[test]
-fn readme_example_matches_rendered_svg() {
+fn readme_gallery_matches_rendered_sources() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let source = fs::read_to_string(root.join("examples/example.nrchart")).unwrap();
-    let expected = fs::read(root.join("assets/example.svg")).unwrap();
-    let actual = nrchart_core::render(&source).expect("README example must render");
-
-    assert!(
-        actual.as_bytes() == expected,
-        "regenerate with cargo run -p nrchart-cli -- render examples/example.nrchart -o assets/example.svg"
-    );
+    let readme = include_str!("../../../README.md");
+    let mut images = std::collections::BTreeSet::new();
+    for link in readme.split("](assets/").skip(1) {
+        let path = link.split_once(')').expect("unclosed asset link").0;
+        if let Some(name) = path.strip_suffix(".svg") {
+            images.insert(name);
+        }
+    }
+    assert!(images.contains("example"));
+    for name in images {
+        let input = format!("examples/{name}.nrchart");
+        let output = format!("assets/{name}.svg");
+        let source = fs::read_to_string(root.join(&input)).unwrap();
+        let expected = fs::read(root.join(&output)).unwrap();
+        let actual = nrchart_core::render(&source).expect("gallery source must render");
+        assert!(
+            actual.as_bytes() == expected,
+            "regenerate with cargo run -p nrchart-cli -- render {input} -o {output}"
+        );
+    }
 }
 
 #[test]

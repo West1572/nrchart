@@ -1,4 +1,4 @@
-%% NRChart v0.2 example: zodiac wheel with planets in signs
+%% NRChart example: zodiac wheel with planets in signs
 natal "Example"
   SUN      23:15 Leo
   LUN       4:02 Pisces
