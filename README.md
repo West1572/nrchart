@@ -73,12 +73,15 @@ See the [v0.1 language specification](https://github.com/West1572/nrchart/blob/m
 
 ## License
 
-
 Licensed under either of
 
 - Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
 - MIT license ([LICENSE-MIT](LICENSE-MIT))
 
-at your option. Use it, fork it, embed it in commercial products.
+at your option. The licence does not cover the [trademarks](#trademarks).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+
+## Trademarks
+
+"NeoRegul" and the NeoRegul logo (lion and sun) are trademarks of their owner. They are not covered by the MIT or Apache-2.0 licence and may not be used, copied or modified without written permission. Forks and derived works must remove the logo (for example by using another theme).

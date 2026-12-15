@@ -9,8 +9,8 @@ const source = readFileSync(new URL('../../../examples/example.nrchart', import.
 const svg = render(source);
 assert.ok(svg.startsWith('<svg'));
 assert.ok(svg.includes('<title>Example</title>'));
-// Twelve signs, ten planets, and ten pointers.
-assert.equal((svg.match(/<path\b/g) ?? []).length, 32);
+// Twelve signs, ten planets, ten pointers, and two logo paths (lion and sun).
+assert.equal((svg.match(/<path\b/g) ?? []).length, 34);
 
 assert.throws(() => render('natal\n  Sunn 34\n  Moom 12'), (error) => {
     assert.ok(error instanceof Error);

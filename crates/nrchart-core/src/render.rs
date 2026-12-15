@@ -1,10 +1,10 @@
 use std::fmt::{self, Write};
 
 use crate::geometry::{
-    point, spread, BAND_INNER_RADIUS, BAND_OUTER_RADIUS, LABEL_RADIUS, MIN_GAP,
-    PLANET_GLYPH_RADIUS, TICK_LENGTH_10_DEG, TICK_LENGTH_1_DEG, TICK_LENGTH_5_DEG,
+    point, spread, WheelLayout, MIN_GAP, TICK_LENGTH_10_DEG, TICK_LENGTH_1_DEG, TICK_LENGTH_5_DEG,
 };
 use crate::glyphs::{body_glyph, sign_glyph};
+use crate::logo;
 use crate::theme::NEOREGUL;
 use crate::{parse, Chart, Diagnostic, Sign};
 
@@ -51,39 +51,65 @@ fn write_chart(svg: &mut String, chart: &Chart) -> fmt::Result {
         svg.push_str("</title>\n");
     }
 
-    write_wheel(svg)?;
+    let layout = &WheelLayout::DEFAULT;
+    write_wheel(svg, layout)?;
     if !chart.placements.is_empty() {
-        write_planets(svg, chart)?;
+        write_planets(svg, chart, layout)?;
     }
+    writeln!(
+        svg,
+        r#"<circle cx="{0}" cy="{0}" r="{1}" fill="none" stroke="{2}" stroke-width="{3}"/>"#,
+        Number(CENTER),
+        Number(layout.aspect),
+        NEOREGUL.divider,
+        Number(NEOREGUL.aspect_stroke_width)
+    )?;
+    write_logo(svg, layout.logo)?;
     writeln!(svg, "</svg>")
 }
 
-fn write_wheel(svg: &mut String) -> fmt::Result {
+fn write_logo(svg: &mut String, radius: f64) -> fmt::Result {
+    circle(svg, radius, NEOREGUL.disc)?;
+    // Reserve padding around the mark and centre using the emitted scale.
+    let scale = (radius / 140.0 * 100.0).round() / 100.0;
+    writeln!(
+        svg,
+        r#"<g id="logo" transform="translate({} {}) scale({})">"#,
+        Number(CENTER - logo::CENTER.0 * scale),
+        Number(CENTER - logo::CENTER.1 * scale),
+        Number(scale)
+    )?;
+    writeln!(svg, r##"<path fill="#471D74" d="{}"/>"##, logo::LION)?;
+    writeln!(svg, r##"<path fill="#F9A632" d="{}"/>"##, logo::SUN)?;
+    writeln!(svg, "</g>")
+}
+
+fn write_wheel(svg: &mut String, layout: &WheelLayout) -> fmt::Result {
     let theme = &NEOREGUL;
-    circle(svg, BAND_OUTER_RADIUS, theme.band)?;
+    circle(svg, layout.band_outer, theme.band)?;
     // The full disc underlays the ticks and inner edge.
-    circle(svg, BAND_INNER_RADIUS, theme.disc)?;
+    circle(svg, layout.band_inner, theme.disc)?;
     writeln!(
         svg,
         r#"<g fill="none" stroke="{}" stroke-width="{}">"#,
         theme.divider,
         Number(1.3)
     )?;
-    for radius in [BAND_OUTER_RADIUS, BAND_INNER_RADIUS] {
+    for radius in [layout.band_outer, layout.band_inner] {
         circle(svg, radius, "none")?;
     }
     for sign in Sign::ALL {
         let longitude = sign.start_longitude();
         line(
             svg,
-            wheel_point(BAND_OUTER_RADIUS, longitude),
-            wheel_point(BAND_INNER_RADIUS, longitude),
+            wheel_point(layout.band_outer, longitude),
+            wheel_point(layout.band_inner, longitude),
         )?;
     }
     svg.push_str("</g>\n");
 
     glyph_group(svg, "signs", theme.sign_glyph, SIGN_GLYPH_SCALE)?;
-    let sign_radius = (BAND_OUTER_RADIUS + BAND_INNER_RADIUS) / 2.0;
+    let sign_radius = (layout.band_outer + layout.band_inner) / 2.0;
     for sign in Sign::ALL {
         glyph(
             svg,
@@ -109,14 +135,14 @@ fn write_wheel(svg: &mut String) -> fmt::Result {
         let longitude = f64::from(degree);
         line(
             svg,
-            wheel_point(BAND_INNER_RADIUS, longitude),
-            wheel_point(BAND_INNER_RADIUS - length, longitude),
+            wheel_point(layout.band_inner, longitude),
+            wheel_point(layout.band_inner - length, longitude),
         )?;
     }
     writeln!(svg, "</g>")
 }
 
-fn write_planets(svg: &mut String, chart: &Chart) -> fmt::Result {
+fn write_planets(svg: &mut String, chart: &Chart, layout: &WheelLayout) -> fmt::Result {
     let theme = &NEOREGUL;
     let exact: Vec<_> = chart
         .placements
@@ -131,9 +157,9 @@ fn write_planets(svg: &mut String, chart: &Chart) -> fmt::Result {
         Number(0.85)
     )?;
     for (&exact, &display) in exact.iter().zip(&display) {
-        let (x1, y1) = wheel_point(BAND_INNER_RADIUS, exact);
-        let (cx, cy) = wheel_point(BAND_INNER_RADIUS, display);
-        let (x2, y2) = wheel_point(PLANET_GLYPH_RADIUS + 13.0, display);
+        let (x1, y1) = wheel_point(layout.band_inner, exact);
+        let (cx, cy) = wheel_point(layout.band_inner, display);
+        let (x2, y2) = wheel_point(layout.planet_glyph + 13.0, display);
         // Approach the glyph radially. A straight chord from a crowded
         // cluster can cross neighboring glyphs before reaching its target.
         writeln!(
@@ -154,7 +180,7 @@ fn write_planets(svg: &mut String, chart: &Chart) -> fmt::Result {
         glyph(
             svg,
             body_glyph(placement.body),
-            wheel_point(PLANET_GLYPH_RADIUS, longitude),
+            wheel_point(layout.planet_glyph, longitude),
             PLANET_GLYPH_SCALE,
         )?;
     }
@@ -167,7 +193,7 @@ fn write_planets(svg: &mut String, chart: &Chart) -> fmt::Result {
         Number(9.5)
     )?;
     for (placement, &longitude) in chart.placements.iter().zip(&display) {
-        let (x, y) = wheel_point(LABEL_RADIUS, longitude);
+        let (x, y) = wheel_point(layout.label, longitude);
         // Keep the label narrower than the 28 px minimum center spacing.
         writeln!(
             svg,
@@ -357,6 +383,23 @@ mod tests {
         assert_eq!(svg.matches("<line ").count(), 372);
         assert!(!svg.contains("<text "));
         assert!(!svg.contains("<title>"));
+    }
+
+    #[test]
+    fn logo_disc_overlays_the_aspect_area_on_every_wheel() {
+        for source in ["natal", EXAMPLE] {
+            let svg = render(source).unwrap();
+            let (wheel, centre) = svg
+                .split_once(r#"<circle cx="300" cy="300" r="180" fill="none""#)
+                .unwrap();
+            assert!(!wheel.contains(r#"id="logo""#));
+            assert!(centre.starts_with(r##" stroke="#D4870A""##));
+            let (_, mark) = centre
+                .split_once(r##"<circle cx="300" cy="300" r="62.5" fill="#FFF8E1"/>"##)
+                .unwrap();
+            assert_eq!(glyph_count(mark, "logo"), 2);
+            assert!(mark.ends_with("</g>\n</svg>\n"));
+        }
     }
 
     #[test]

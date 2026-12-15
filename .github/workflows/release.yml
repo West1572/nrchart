@@ -54,7 +54,7 @@ jobs:
         run: |
           dir="nrchart-${GITHUB_REF_NAME}-${{ matrix.name }}"
           mkdir "$dir"
-          cp -R "target/${{ matrix.target }}/release/nrchart" README.md LICENSE-MIT LICENSE-APACHE assets examples "$dir/"
+          cp -R "target/${{ matrix.target }}/release/nrchart" README.md LICENSE-MIT LICENSE-APACHE NOTICE assets examples "$dir/"
           "$dir/nrchart" check "$dir/examples/example.nrchart"
           tar czf "$dir.tar.gz" "$dir"
 
@@ -64,7 +64,7 @@ jobs:
         run: |
           $dir = "nrchart-$env:GITHUB_REF_NAME-${{ matrix.name }}"
           New-Item -ItemType Directory $dir | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/nrchart.exe", README.md, LICENSE-MIT, LICENSE-APACHE, assets, examples $dir -Recurse
+          Copy-Item "target/${{ matrix.target }}/release/nrchart.exe", README.md, LICENSE-MIT, LICENSE-APACHE, NOTICE, assets, examples $dir -Recurse
           & "$dir/nrchart.exe" check "$dir/examples/example.nrchart"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path $dir -DestinationPath "$dir.zip"
@@ -96,7 +96,7 @@ jobs:
       - run: node crates/nrchart-wasm/tests/smoke.mjs
       - name: Package
         run: |
-          cp -R README.md LICENSE-MIT LICENSE-APACHE assets examples crates/nrchart-wasm/pkg/
+          cp -R README.md LICENSE-MIT LICENSE-APACHE NOTICE assets examples crates/nrchart-wasm/pkg/
           (cd crates/nrchart-wasm && zip -r "../../nrchart-${GITHUB_REF_NAME}-wasm.zip" pkg)
       - uses: actions/upload-artifact@v4
         with:

@@ -1,4 +1,5 @@
 pub(crate) struct Theme {
+    pub(crate) aspect_stroke_width: f64,
     pub(crate) band: &'static str,
     pub(crate) sign_glyph: &'static str,
     pub(crate) divider: &'static str,
@@ -10,6 +11,7 @@ pub(crate) struct Theme {
 }
 
 pub(crate) const NEOREGUL: Theme = Theme {
+    aspect_stroke_width: 0.8,
     band: "#3B1F6B",
     sign_glyph: "#F0B429",
     divider: "#D4870A",
