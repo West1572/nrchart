@@ -92,6 +92,8 @@ fn write_aspects(svg: &mut String, chart: &Chart, radius: f64) -> fmt::Result {
             continue;
         };
         let color = match aspect.kind {
+            // Minor aspect rendering is tracked in #36.
+            AspectKind::SemiSextile | AspectKind::Quincunx => continue,
             AspectKind::Square | AspectKind::Opposition => NEOREGUL.aspect_hard,
             AspectKind::Sextile | AspectKind::Trine => NEOREGUL.aspect_soft,
             AspectKind::Conjunction => {
@@ -467,22 +469,23 @@ mod tests {
 
     #[test]
     fn aspect_lines_use_exact_positions_even_when_glyphs_spread() {
-        for (kind, color) in [
-            ("SQR", "#D62828"),
-            ("OPP", "#D62828"),
-            ("SXT", "#2E9E44"),
-            ("TRI", "#2E9E44"),
+        for (kind, color, angle, x, y) in [
+            ("SQR", "#D62828", 90, 300, 480.0),
+            ("OPP", "#D62828", 180, 480, 300.0),
+            ("SXT", "#2E9E44", 60, 210, 455.88),
+            ("TRI", "#2E9E44", 120, 390, 455.88),
         ] {
             let svg = render(&format!(
-                "natal\nSUN 0\nMER 1\nLUN 90\nVEN 89\nSUN -{kind}- LUN"
+                "natal\nSUN 0\nMER 1\nLUN {angle}\nVEN {}\nSUN -{kind}- LUN",
+                angle - 1
             ))
             .unwrap();
             assert_eq!(
                 aspect_elements(&svg),
                 format!(
-                    r#"<line x1="120" y1="300" x2="300" y2="480" stroke="{color}"/>
+                    r#"<line x1="120" y1="300" x2="{x}" y2="{y}" stroke="{color}"/>
 <circle cx="120" cy="300" r="2.5" fill="{color}"/>
-<circle cx="300" cy="480" r="2.5" fill="{color}"/>
+<circle cx="{x}" cy="{y}" r="2.5" fill="{color}"/>
 "#
                 )
             );
@@ -495,7 +498,7 @@ mod tests {
             (88, 92, 300, 480),
             (359, 1, 120, 300),
             (1, 359, 120, 300),
-            (180, 0, 300, 120),
+            (268, 272, 300, 120),
         ] {
             let svg = render(&format!("natal\nSUN {a}\nMER {b}\nSUN -CNJ- MER")).unwrap();
             assert_eq!(

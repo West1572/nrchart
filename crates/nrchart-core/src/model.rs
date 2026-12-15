@@ -326,23 +326,29 @@ pub struct Aspect {
 pub enum AspectKind {
     /// Conjunction (0°).
     Conjunction = 0,
+    /// Semi-sextile (30°).
+    SemiSextile = 30,
     /// Sextile (60°).
     Sextile = 60,
     /// Square (90°).
     Square = 90,
     /// Trine (120°).
     Trine = 120,
+    /// Quincunx (150°).
+    Quincunx = 150,
     /// Opposition (180°).
     Opposition = 180,
 }
 
 impl AspectKind {
     /// All supported aspects in increasing angle order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Conjunction,
+        Self::SemiSextile,
         Self::Sextile,
         Self::Square,
         Self::Trine,
+        Self::Quincunx,
         Self::Opposition,
     ];
 
@@ -350,9 +356,11 @@ impl AspectKind {
     pub fn code(self) -> &'static str {
         match self {
             Self::Conjunction => "CNJ",
+            Self::SemiSextile => "SSX",
             Self::Sextile => "SXT",
             Self::Square => "SQR",
             Self::Trine => "TRI",
+            Self::Quincunx => "QNX",
             Self::Opposition => "OPP",
         }
     }
@@ -360,6 +368,14 @@ impl AspectKind {
     /// Nominal angle in degrees.
     pub fn angle(self) -> u16 {
         self as u16
+    }
+
+    /// Maximum allowed deviation from the nominal angle, in degrees.
+    pub fn orb(self) -> f64 {
+        match self {
+            Self::SemiSextile | Self::Quincunx => 3.0,
+            _ => 10.0,
+        }
     }
 
     /// Looks up a code ignoring ASCII case.
@@ -463,9 +479,11 @@ mod tests {
     fn aspect_codes_and_angles() {
         for (kind, (code, angle)) in AspectKind::ALL.into_iter().zip([
             ("CNJ", 0),
+            ("SSX", 30),
             ("SXT", 60),
             ("SQR", 90),
             ("TRI", 120),
+            ("QNX", 150),
             ("OPP", 180),
         ]) {
             assert_eq!((kind.code(), kind.angle()), (code, angle));
