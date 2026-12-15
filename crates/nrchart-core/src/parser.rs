@@ -10,6 +10,8 @@
 //! - minute 60 is out of range 0..=59,
 //!   second 60 is out of range 0..=59 (fractional ranges use [0, 30) or [0, 60))
 //! - degree and minute marks are not supported; write 23:15 instead
+//! - only the last component may have a fraction
+//! - malformed aspect '-SQR'; write it as -SQR- or -90-
 //! - expected body, unknown aspect '-XYZ-', unknown aspect angle 45
 //! - aspect refers to 'MAR', which is not placed
 //! - aspect of 'SUN' with itself
@@ -58,6 +60,14 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
             t.text.chars().count() >= 3 && t.text.starts_with('-') && t.text.ends_with('-')
         }) {
             pending.push((line.number, line.source, line.rest, first, operator));
+        } else if let Some(operator) = second.filter(|t| malformed_operator(t.text, line.rest)) {
+            line.error(
+                operator.column,
+                format!(
+                    "malformed aspect '{}'; write it as -SQR- or -90-",
+                    operator.text
+                ),
+            );
         } else if let Some(placement) = line.placement(first, second, &mut body_lines) {
             chart.wheels[0].placements.push(placement);
         }
@@ -164,7 +174,7 @@ impl<'a> Line<'a, '_> {
         if let Some(token) = self.next_token() {
             self.trailing(token, "title");
         }
-        (!title.is_empty()).then(|| title.to_owned())
+        Some(title.to_owned())
     }
 
     fn endpoint(
@@ -263,10 +273,10 @@ impl<'a> Line<'a, '_> {
         position: Option<Token<'a>>,
         body_lines: &mut [Option<usize>; Body::ALL.len()],
     ) -> Option<Placement> {
+        let before = self.diagnostics.len();
         let body = Body::from_name(first.text);
         if let Some(body) = body {
-            let first_line = body_lines[body as usize].get_or_insert(self.number);
-            if *first_line != self.number {
+            if let Some(first_line) = body_lines[body as usize] {
                 self.error(
                     first.column,
                     format!(
@@ -284,16 +294,17 @@ impl<'a> Line<'a, '_> {
             return None;
         };
         let mut suffix = self.next_token();
-        if position.text.contains(['°', '\'', '′']) {
+        let longitude = if position.text.contains(['°', '\'', '′']) {
             let replacement = colon_suggestion(position.text);
             self.error(
                 position.column,
                 format!("degree and minute marks are not supported; write {replacement} instead"),
             );
-            return None;
-        }
-        let longitude = if position.text.contains(':') || suffix.is_some_and(|t| !is_retrograde(t))
-        {
+            if suffix.is_some_and(|t| !is_retrograde(t)) {
+                self.sign(&mut suffix, position.end_column());
+            }
+            None
+        } else if position.text.contains(':') || suffix.is_some_and(|t| !is_retrograde(t)) {
             let sign = self.sign(&mut suffix, position.end_column());
             let parts = self.sign_degrees(position);
             parts.zip(sign).and_then(|([d, m, s], sign)| {
@@ -302,6 +313,9 @@ impl<'a> Line<'a, '_> {
                 Longitude::from_degrees(
                     (start + d + m / 60.0 + s / 3600.0).min((start + 30.0).next_down()),
                 )
+                .map(|longitude| {
+                    longitude.with_source_minutes(start as u32 * 60 + source_minutes(position.text))
+                })
             })
         } else {
             self.absolute_longitude(position)
@@ -315,9 +329,15 @@ impl<'a> Line<'a, '_> {
             self.trailing(token, "placement");
         }
 
+        if self.diagnostics.len() != before {
+            return None;
+        }
+        let body = body?;
+        let longitude = longitude?;
+        body_lines[body as usize] = Some(self.number);
         Some(Placement {
-            body: body?,
-            longitude: longitude?,
+            body,
+            longitude,
             retrograde,
         })
     }
@@ -351,10 +371,12 @@ impl<'a> Line<'a, '_> {
             let (whole, fraction) = part
                 .split_once('.')
                 .map_or((part, None), |(w, f)| (w, Some(f)));
-            if !ascii_digits(whole)
-                || fraction.is_some_and(|f| parts.peek().is_some() || !ascii_digits(f))
-            {
+            if !ascii_digits(whole) || fraction.is_some_and(|f| !ascii_digits(f)) {
                 self.error(column, format!("invalid {name} '{part}'"));
+                return None;
+            }
+            if fraction.is_some() && parts.peek().is_some() {
+                self.error(column, "only the last component may have a fraction");
                 return None;
             }
             if whole.parse::<u8>().unwrap_or(u8::MAX) >= limit {
@@ -363,7 +385,7 @@ impl<'a> Line<'a, '_> {
                 } else {
                     format!("0..={}", limit - 1)
                 };
-                let hint = if name == "degree" {
+                let hint = if name == "degree" && !token.text.contains(':') {
                     "; omit the sign for an absolute longitude"
                 } else {
                     ""
@@ -404,7 +426,42 @@ impl<'a> Line<'a, '_> {
         let degrees: f64 = token.text.parse().expect("validated decimal longitude");
         // Rounding a decimal just below 360 up to 360 would wrap it to zero.
         Longitude::from_degrees(degrees.min(360.0_f64.next_down()))
+            .map(|longitude| longitude.with_source_minutes(source_minutes(token.text)))
     }
+}
+
+fn malformed_operator(token: &str, rest: &str) -> bool {
+    if token.ends_with('-') {
+        return true;
+    }
+    let Some(inner) = token.strip_prefix('-') else {
+        return false;
+    };
+    // A negative number is still a position unless followed by a body.
+    let next = rest
+        .trim_start_matches([' ', '\t'])
+        .split([' ', '\t', '%'])
+        .next()
+        .unwrap_or_default();
+    inner.starts_with(|c: char| c.is_ascii_alphabetic())
+        || (ascii_digits(inner) && (Body::from_name(next).is_some() || next == "-"))
+}
+
+// Called only after validating the components and their ranges.
+fn source_minutes(text: &str) -> u32 {
+    let mut parts = text.split(':');
+    let degrees = parts.next().unwrap();
+    let (whole, fraction) = degrees.split_once('.').unwrap_or((degrees, ""));
+    let minutes = if let Some(part) = parts.next() {
+        part.split('.').next().unwrap().parse::<u32>().unwrap()
+    } else {
+        // Multiply the decimal fraction by 60 from right to left. Only the
+        // carry into the integer part survives truncation, even for long inputs.
+        fraction.bytes().rev().fold(0, |carry, digit| {
+            (u32::from(digit - b'0') * 60 + carry) / 10
+        })
+    };
+    whole.parse::<u32>().unwrap() * 60 + minutes
 }
 
 fn colon_suggestion(text: &str) -> String {
@@ -484,6 +541,7 @@ mod tests {
         assert_eq!(
             parse("natal \"\""),
             Ok(Chart {
+                title: Some(String::new()),
                 wheels: vec![Wheel::default()],
                 ..Chart::default()
             })
@@ -607,11 +665,7 @@ mod tests {
     fn reports_out_of_range_parts() {
         assert_errors(
             "natal\nSun 30:75 Leo",
-            &[(
-                2,
-                5,
-                "degree 30 is out of range 0..=29; omit the sign for an absolute longitude",
-            )],
+            &[(2, 5, "degree 30 is out of range 0..=29")],
         );
         assert_errors(
             "natal\nSun 23:75 Leo",
@@ -639,11 +693,11 @@ mod tests {
             (":15", 5, "invalid degree ''"),
             ("23:", 8, "invalid minute ''"),
             ("23:９", 8, "invalid minute '９'"),
-            ("1.5:2", 5, "invalid degree '1.5'"),
-            ("1:2.5:3", 7, "invalid minute '2.5'"),
+            ("1.5:2", 5, "only the last component may have a fraction"),
+            ("1:2.5:3", 7, "only the last component may have a fraction"),
             ("1:2:3:4", 9, "invalid second '3:4'"),
             ("1:2:60", 9, "second 60 is out of range 0..=59"),
-            ("30.1:0", 5, "invalid degree '30.1'"),
+            ("30.1:0", 5, "only the last component may have a fraction"),
             ("1:60.5", 7, "minute 60.5 is out of range [0, 60)"),
             ("1:2:60.1", 9, "second 60.1 is out of range [0, 60)"),
         ] {
@@ -673,13 +727,66 @@ mod tests {
             &[
                 (1, 1, "expected header 'natal'"),
                 (1, 2, "unknown body 'Sunn'"),
-                (
-                    1,
-                    7,
-                    "degree 30 is out of range 0..=29; omit the sign for an absolute longitude",
-                ),
+                (1, 7, "degree 30 is out of range 0..=29"),
                 (1, 13, "unknown sign 'Leon'"),
                 (1, 20, "unexpected 'foo' after placement"),
+            ],
+        );
+    }
+
+    #[test]
+    fn truncates_source_minutes_before_binary_rounding() {
+        for (text, expected) in [
+            ("143.25", 15),
+            ("23:15 Leo", 15),
+            ("0:01 Leo", 1),
+            ("143.249999999999999999999", 14),
+            ("23:14.999999999999999999 Leo", 14),
+            ("29:59:59.99999 Leo", 59),
+            ("10:59.999999 Leo", 59),
+            ("359.999999999", 59),
+        ] {
+            let chart = parse(&format!("natal\nSUN {text}")).unwrap();
+            assert_eq!(
+                chart.wheels[0].placements[0].longitude.minute(),
+                expected,
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_operators_and_failed_placements_do_not_reserve_bodies() {
+        for op in ["-SQR", "SQR-", "- CNJ -", "-90", "90-"] {
+            let token = op.split_whitespace().next().unwrap();
+            assert_errors(
+                &format!("natal\nSUN 0\nLUN 90\nSUN {op} LUN"),
+                &[(
+                    4,
+                    5,
+                    &format!("malformed aspect '{token}'; write it as -SQR- or -90-"),
+                )],
+            );
+        }
+        assert_errors("natal\nSUN -5 Leo\nSUN 0", &[(2, 5, "invalid degree '-5'")]);
+        assert_errors(
+            "natal\nSUN 0 Leo R extra\nSUN 0",
+            &[(2, 13, "unexpected 'extra' after placement")],
+        );
+    }
+
+    #[test]
+    fn recovers_after_removed_marks() {
+        assert_errors(
+            "natal\nSUN 23°15' Leon R extra",
+            &[
+                (
+                    2,
+                    5,
+                    "degree and minute marks are not supported; write 23:15 instead",
+                ),
+                (2, 12, "unknown sign 'Leon'"),
+                (2, 19, "unexpected 'extra' after placement"),
             ],
         );
     }

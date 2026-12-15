@@ -38,9 +38,6 @@ version = "0.2.0"
 [[package]]
 name = "nrchart-py"
 version = "0.2.0"
-dependencies = [
- "nrchart-core",
-]
 
 [[package]]
 name = "nrchart-wasm"

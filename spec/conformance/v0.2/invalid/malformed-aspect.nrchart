@@ -1,0 +1,6 @@
+natal
+SUN 0
+LUN 90
+SUN -SQR LUN
+SUN - CNJ - LUN
+SUN SQR- LUN

@@ -43,6 +43,33 @@ impl Drop for TempDir {
 }
 
 #[test]
+fn refuses_to_overwrite_input() {
+    let temp = TempDir::new();
+    let input = temp.0.join("chart.nrchart");
+    fs::write(&input, EXAMPLE).unwrap();
+    fs::create_dir(temp.0.join("sub")).unwrap();
+    let paths = [input.clone(), temp.0.join("sub/../chart.nrchart")];
+    #[cfg(unix)]
+    let paths = {
+        let link = temp.0.join("link");
+        fs::hard_link(&input, &link).unwrap();
+        paths.into_iter().chain([link])
+    };
+    for path in paths {
+        let result = cli()
+            .arg("render")
+            .arg(&input)
+            .arg("-o")
+            .arg(path)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&result.stderr).contains("overwrite the input"));
+        assert_eq!(fs::read_to_string(&input).unwrap(), EXAMPLE);
+    }
+}
+
+#[test]
 fn renders_example_to_file_with_either_output_flag() {
     let temp = TempDir::new();
     let output_path = temp.0.join("chart output.svg");
