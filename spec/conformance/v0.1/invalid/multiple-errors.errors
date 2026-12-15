@@ -1,5 +1,5 @@
 2:1: unknown body 'Earth'
-2:7: degree 30 is out of range 0..=29
-2:14: unknown sign 'Leon'
-2:21: unexpected 'extra' after placement
+2:7: degree 30 is out of range 0..=29; omit the sign for an absolute longitude
+2:13: unknown sign 'Leon'
+2:20: unexpected 'extra' after placement
 3:6: longitude 360 is out of range [0, 360)

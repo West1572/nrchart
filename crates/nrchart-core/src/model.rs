@@ -116,11 +116,17 @@ pub enum Body {
     Neptune,
     /// Pluto.
     Pluto,
+    /// North lunar node.
+    NorthNode,
+    /// South lunar node.
+    SouthNode,
+    /// Lilith.
+    Lilith,
 }
 
 impl Body {
     /// All supported bodies in specification order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 13] = [
         Self::Sun,
         Self::Moon,
         Self::Mercury,
@@ -131,6 +137,9 @@ impl Body {
         Self::Uranus,
         Self::Neptune,
         Self::Pluto,
+        Self::NorthNode,
+        Self::SouthNode,
+        Self::Lilith,
     ];
 
     /// The full English name.
@@ -146,14 +155,36 @@ impl Body {
             Self::Uranus => "Uranus",
             Self::Neptune => "Neptune",
             Self::Pluto => "Pluto",
+            Self::NorthNode => "NorthNode",
+            Self::SouthNode => "SouthNode",
+            Self::Lilith => "Lilith",
         }
     }
 
-    /// Looks up a body by its full name, ignoring ASCII case.
+    /// Three-letter body code.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Sun => "SUN",
+            Self::Moon => "LUN",
+            Self::Mercury => "MER",
+            Self::Venus => "VEN",
+            Self::Mars => "MAR",
+            Self::Jupiter => "JUP",
+            Self::Saturn => "SAT",
+            Self::Uranus => "URA",
+            Self::Neptune => "NEP",
+            Self::Pluto => "PLU",
+            Self::NorthNode => "NOD",
+            Self::SouthNode => "SND",
+            Self::Lilith => "LIL",
+        }
+    }
+
+    /// Looks up a body by its full name or code, ignoring ASCII case.
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|body| name.eq_ignore_ascii_case(body.name()))
+        Self::ALL.into_iter().find(|body| {
+            name.eq_ignore_ascii_case(body.name()) || name.eq_ignore_ascii_case(body.code())
+        })
     }
 }
 
@@ -238,13 +269,98 @@ pub struct Placement {
     pub retrograde: bool,
 }
 
-/// A chart with an optional title and a list of body placements.
+/// One set of body placements.
 #[derive(Debug, Clone, Default, PartialEq)]
+pub struct Wheel {
+    /// Placements in source order.
+    pub placements: Vec<Placement>,
+}
+
+/// A body on a particular wheel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BodyRef {
+    /// Zero-based wheel index.
+    pub wheel: usize,
+    /// Body on the wheel.
+    pub body: Body,
+}
+
+/// An explicitly declared aspect.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Aspect {
+    /// First endpoint.
+    pub from: BodyRef,
+    /// Second endpoint.
+    pub to: BodyRef,
+    /// Declared relationship between the endpoints.
+    pub kind: AspectKind,
+    /// One-based source line.
+    pub line: usize,
+}
+
+/// Supported aspect types, with their nominal angles in degrees.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AspectKind {
+    /// Conjunction (0°).
+    Conjunction = 0,
+    /// Sextile (60°).
+    Sextile = 60,
+    /// Square (90°).
+    Square = 90,
+    /// Trine (120°).
+    Trine = 120,
+    /// Opposition (180°).
+    Opposition = 180,
+}
+
+impl AspectKind {
+    /// All supported aspects in increasing angle order.
+    pub const ALL: [Self; 5] = [
+        Self::Conjunction,
+        Self::Sextile,
+        Self::Square,
+        Self::Trine,
+        Self::Opposition,
+    ];
+
+    /// Three-letter aspect code.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Conjunction => "CNJ",
+            Self::Sextile => "SXT",
+            Self::Square => "SQR",
+            Self::Trine => "TRI",
+            Self::Opposition => "OPP",
+        }
+    }
+
+    /// Nominal angle in degrees.
+    pub fn angle(self) -> u16 {
+        self as u16
+    }
+
+    /// Looks up a code ignoring ASCII case.
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| code.eq_ignore_ascii_case(kind.code()))
+    }
+
+    /// Looks up an integer angle in degrees.
+    pub fn from_angle(angle: u16) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| angle == kind.angle())
+    }
+}
+
+/// A chart with one wheel in v0.2.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Chart {
     /// The chart title, if supplied.
     pub title: Option<String>,
-    /// The chart's body placements.
-    pub placements: Vec<Placement>,
+    /// Wheels in source order.
+    pub wheels: Vec<Wheel>,
+    /// Explicit aspects in source order.
+    pub aspects: Vec<Aspect>,
 }
 
 #[cfg(test)]
@@ -321,6 +437,26 @@ mod tests {
     }
 
     #[test]
+    fn aspect_codes_and_angles() {
+        for (kind, (code, angle)) in AspectKind::ALL.into_iter().zip([
+            ("CNJ", 0),
+            ("SXT", 60),
+            ("SQR", 90),
+            ("TRI", 120),
+            ("OPP", 180),
+        ]) {
+            assert_eq!((kind.code(), kind.angle()), (code, angle));
+            assert_eq!(
+                AspectKind::from_code(&code.to_ascii_lowercase()),
+                Some(kind)
+            );
+            assert_eq!(AspectKind::from_angle(angle), Some(kind));
+        }
+        assert_eq!(AspectKind::from_angle(45), None);
+        assert_eq!(AspectKind::from_code("XYZ"), None);
+    }
+
+    #[test]
     fn names_are_case_insensitive() {
         for sign in Sign::ALL {
             assert_eq!(Sign::from_name(sign.name()), Some(sign));
@@ -335,7 +471,13 @@ mod tests {
             );
             assert_eq!(sign.to_string(), sign.name());
         }
-        for body in Body::ALL {
+        assert_eq!(Body::from_name("MOO"), None);
+        for (body, code) in Body::ALL.into_iter().zip([
+            "SUN", "LUN", "MER", "VEN", "MAR", "JUP", "SAT", "URA", "NEP", "PLU", "NOD", "SND",
+            "LIL",
+        ]) {
+            assert_eq!(body.code(), code);
+            assert_eq!(Body::from_name(&code.to_ascii_lowercase()), Some(body));
             assert_eq!(Body::from_name(body.name()), Some(body));
             assert_eq!(
                 Body::from_name(&body.name().to_ascii_lowercase()),

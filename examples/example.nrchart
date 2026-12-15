@@ -1,12 +1,12 @@
-%% NRChart v0.1 example: zodiac wheel with planets in signs
+%% NRChart v0.2 example: zodiac wheel with planets in signs
 natal "Example"
-  Sun      23°15' Leo
-  Moon      4°02' Pisces
-  Mercury   1°30' Virgo R
-  Venus    17°48' Cancer
-  Mars     29°59' Scorpio
-  Jupiter   8°00' Gemini
-  Saturn   12°34' Capricorn R
-  Uranus    3°17' Aquarius
-  Neptune  20:05  Pis
+  SUN      23:15 Leo
+  LUN       4:02 Pisces
+  MER       1:30 Virgo R
+  VEN      17:48 Cancer
+  MAR      29:59 Scorpio
+  JUP       8:00 Gemini
+  SAT      12:34 Capricorn R
+  URA       3:17 Aquarius
+  Neptune  20:05 Pis
   Pluto    265.67

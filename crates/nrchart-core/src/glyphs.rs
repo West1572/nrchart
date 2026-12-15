@@ -88,11 +88,12 @@ pub fn sign_glyph(sign: Sign) -> &'static str {
 
 /// Returns the SVG path data for a celestial body.
 pub fn body_glyph(body: Body) -> &'static str {
-    let index = Body::ALL
-        .iter()
-        .position(|&candidate| candidate == body)
-        .expect("Body::ALL contains every supported body");
-    BODY_PATHS[index]
+    match body {
+        Body::NorthNode => NORTH_NODE_PATH,
+        Body::SouthNode => SOUTH_NODE_PATH,
+        Body::Lilith => LILITH_PATH,
+        _ => BODY_PATHS[body as usize],
+    }
 }
 
 #[cfg(test)]
@@ -107,9 +108,10 @@ mod tests {
         for (index, sign) in Sign::ALL.into_iter().enumerate() {
             assert_eq!(sign_glyph(sign), SIGN_PATHS[index], "{sign}");
         }
-        for (index, body) in Body::ALL.into_iter().enumerate() {
-            assert_eq!(body_glyph(body), BODY_PATHS[index], "{body}");
-        }
+        let paths = BODY_PATHS
+            .into_iter()
+            .chain([NORTH_NODE_PATH, SOUTH_NODE_PATH, LILITH_PATH]);
+        assert!(Body::ALL.into_iter().map(body_glyph).eq(paths));
     }
 
     #[test]
