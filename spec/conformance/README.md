@@ -1,12 +1,12 @@
 # NRChart conformance suite
 
 This suite defines the language contract every NRChart implementation must pass.
-The fixtures in `v0.2/` follow the [v0.2 language specification](../v0.2.md).
+The [v0.3 suite](../v0.3.md) runs both the shared cases in `v0.2/` and the new cases in `v0.3/`.
 The v0.1 suite remains available in the `v0.1.0` tag.
 
-- `v0.2/valid/<name>.nrchart` contains valid UTF-8 source. Its matching
+- `<version>/valid/<name>.nrchart` contains valid UTF-8 source. Its matching
   `<name>.svg` contains the expected standalone SVG.
-- `v0.2/invalid/<name>.nrchart` contains UTF-8 source that violates the
+- `<version>/invalid/<name>.nrchart` contains UTF-8 source that violates the
   language rules. Its matching `<name>.errors` lists the expected diagnostics in
   source order.
 

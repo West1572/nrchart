@@ -21,7 +21,7 @@ For a browser app, unpack the wasm release ZIP and serve its npm package (`pkg/`
 
 ## What's new in v0.3
 
-This guide covers [v0.3](spec/v0.3.md) in development. It adds [house cusps](spec/v0.3.md#32-houses) and axes, two minor aspects and glyphs on aspect lines. Declared aspects now have to fall within their allowed orbs. Switch between **Houses** and **Cosmogram** in the [local demo](crates/nrchart-wasm/demo/index.html) to compare the two layouts. For the previous release, see [v0.2](spec/v0.2.md). Follow the [milestones](https://github.com/West1572/nrchart/milestones) for upcoming work.
+This guide covers [v0.3](spec/v0.3.md) in development. It adds [house cusps](spec/v0.3.md#32-houses) and axes, two minor aspects and glyphs on aspect lines. Declared aspects now have to fall within their allowed orbs. Try **Houses**, **Cosmogram** or **Minor aspects** in the [local demo](crates/nrchart-wasm/demo/index.html). For the previous release, see [v0.2](spec/v0.2.md). Follow the [milestones](https://github.com/West1572/nrchart/milestones) for upcoming work.
 
 ## Language guide
 

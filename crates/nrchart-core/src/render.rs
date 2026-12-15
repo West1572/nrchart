@@ -87,13 +87,18 @@ fn write_chart(svg: &mut String, chart: &Chart) -> fmt::Result {
         Number(NEOREGUL.aspect_stroke_width)
     )?;
     if !chart.aspects.is_empty() {
-        write_aspects(svg, chart, layout)?;
+        write_aspects(svg, chart, layout, houses.is_some())?;
     }
     write_logo(svg, layout.logo)?;
     writeln!(svg, "</svg>")
 }
 
-fn write_aspects(svg: &mut String, chart: &Chart, layout: &WheelLayout) -> fmt::Result {
+fn write_aspects(
+    svg: &mut String,
+    chart: &Chart,
+    layout: &WheelLayout,
+    mask_gaps: bool,
+) -> fmt::Result {
     const GAP_RADIUS: f64 = 10.0;
     let mut markers = Vec::new();
     let longitude = |reference: BodyRef| {
@@ -106,6 +111,10 @@ fn write_aspects(svg: &mut String, chart: &Chart, layout: &WheelLayout) -> fmt::
             .map(|p| p.longitude.degrees())
     };
     writeln!(svg, r#"<g id="aspects" stroke-width="1.2">"#)?;
+    // Let the house overlay show through gaps instead of painting over it.
+    if mask_gaps {
+        writeln!(svg, r#"<g mask="url(#aspect-gaps)">"#)?;
+    }
     for aspect in &chart.aspects {
         let (Some(a), Some(b)) = (longitude(aspect.from), longitude(aspect.to)) else {
             // A manually constructed chart may contain unresolved references.
@@ -145,6 +154,17 @@ fn write_aspects(svg: &mut String, chart: &Chart, layout: &WheelLayout) -> fmt::
             .then(|| aspect_position(to, from, layout.logo + GAP_RADIUS));
         markers.push((position, color, aspect.kind, alternate));
     }
+    let gap_color = if mask_gaps {
+        writeln!(
+            svg,
+            r#"</g>
+<mask id="aspect-gaps" maskUnits="userSpaceOnUse" x="0" y="0" width="600" height="600">
+<rect width="600" height="600" fill="white"/>"#
+        )?;
+        "black"
+    } else {
+        NEOREGUL.disc
+    };
     // Paint after all chords so later crossings cannot cut through a glyph.
     for i in 0..markers.len() {
         let (position, _, _, alternate) = markers[i];
@@ -163,7 +183,10 @@ fn write_aspects(svg: &mut String, chart: &Chart, layout: &WheelLayout) -> fmt::
                 markers[i].0 = other;
             }
         }
-        dot(svg, markers[i].0, GAP_RADIUS, NEOREGUL.disc)?;
+        dot(svg, markers[i].0, GAP_RADIUS, gap_color)?;
+    }
+    if mask_gaps {
+        writeln!(svg, "</mask>")?;
     }
     for ((x, y), color, kind, _) in markers {
         let path = ASPECT_PATHS[usize::from(kind.angle() / 30)];

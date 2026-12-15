@@ -30,6 +30,7 @@ In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:800
         <select id="preset">
           <option value="houses">Houses</option>
           <option value="cosmogram">Cosmogram</option>
+          <option value="minor">Minor aspects</option>
         </select>
         <button id="reset" type="button">Reset</button>
       </div>
@@ -93,6 +94,13 @@ In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:800
   Moon -90- LIL
   SUN -TRI- SAT
   MAR -180- PLU
+`,
+      minor: `natal "Minor aspects"
+  Sun 358
+  Moon 31
+  Venus 148
+  Sun -SSX- Moon
+  Sun -150- Venus
 `,
     };
     const storageKey = 'nrchart.demo.draft';
