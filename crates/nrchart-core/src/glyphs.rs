@@ -1,6 +1,6 @@
 //! Original zodiac, body and aspect glyphs on a shared 100 × 100 view box.
 //!
-//! Draw with no fill, round caps and joins, and a stroke width of 7 units.
+//! Except for body fills, draw with no fill, round caps and joins, and a stroke width of 7 units.
 
 use crate::{Body, Sign};
 
@@ -62,21 +62,26 @@ pub const NORTH_NODE_PATH: &str = "M 36 73 C 9 44 24 16 50 16 C 76 16 91 44 64 7
 /// South lunar node, the vertical reflection of the North Node.
 pub const SOUTH_NODE_PATH: &str = "M 36 27 C 9 56 24 84 50 84 C 76 84 91 56 64 27 M 36 27 A 11 11 0 1 1 14 27 A 11 11 0 1 1 36 27 Z M 64 27 A 11 11 0 1 1 86 27 A 11 11 0 1 1 64 27 Z";
 
-/// Black Moon Lilith, a left-facing crescent above a cross.
-pub const LILITH_PATH: &str =
-    "M 35 17 A 24 24 0 1 1 35 53 A 20 20 0 0 0 35 17 Z M 50 59 L 50 87 M 35 73 L 65 73";
+/// Stroked cross beneath Black Moon Lilith's solid crescent.
+pub const LILITH_PATH: &str = "M 50 56 L 50 89 M 34 74 L 66 74";
 
-/// Conjunction, sextile, square, trine and opposition.
-/// Reserved for future use. The v0.2 renderer does not draw aspect glyphs.
-pub const ASPECT_PATHS: [&str; 5] = [
+/// Paint in the glyph colour without a stroke.
+pub const LILITH_FILL_PATH: &str = "M 30 12 C 84 0 84 72 30 58 C 55 54 55 16 30 12 Z";
+
+/// Aspect paths in increasing angle order (CNJ, SSX, SXT, SQR, TRI, QNX, OPP).
+pub const ASPECT_PATHS: [&str; 7] = [
     // Conjunction
     "M 58 64 A 22 22 0 1 1 14 64 A 22 22 0 1 1 58 64 Z M 52 48 L 86 14",
+    // Semi-sextile
+    "M 13 74 L 87 74 M 20 22 L 50 74 L 80 22",
     // Sextile
     "M 13 50 L 87 50 M 31 17 L 69 83 M 31 83 L 69 17",
     // Square
     "M 18 18 L 82 18 L 82 82 L 18 82 Z",
     // Trine
     "M 50 16 L 88 82 L 12 82 Z",
+    // Quincunx
+    "M 13 26 L 87 26 M 20 78 L 50 26 L 80 78",
     // Opposition
     "M 44 71 A 15 15 0 1 1 14 71 A 15 15 0 1 1 44 71 Z M 40 60 L 60 40 M 56 29 A 15 15 0 1 1 86 29 A 15 15 0 1 1 56 29 Z",
 ];
@@ -86,7 +91,12 @@ pub fn sign_glyph(sign: Sign) -> &'static str {
     SIGN_PATHS[sign.index()]
 }
 
-/// Returns the SVG path data for a celestial body.
+/// Optional solid layer beneath the stroked [body_glyph].
+pub fn body_fill(body: Body) -> Option<&'static str> {
+    (body == Body::Lilith).then_some(LILITH_FILL_PATH)
+}
+
+/// Returns the stroked path for a celestial body. See also [body_fill].
 pub fn body_glyph(body: Body) -> &'static str {
     match body {
         Body::NorthNode => NORTH_NODE_PATH,
@@ -120,6 +130,7 @@ mod tests {
             .into_iter()
             .chain(BODY_PATHS)
             .chain([NORTH_NODE_PATH, SOUTH_NODE_PATH, LILITH_PATH])
+            .chain(Body::ALL.into_iter().filter_map(super::body_fill))
             .chain(ASPECT_PATHS)
         {
             // The authored paths separate every command and number with whitespace.
