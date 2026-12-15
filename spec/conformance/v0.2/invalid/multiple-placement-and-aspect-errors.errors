@@ -1,0 +1,4 @@
+4:11: aspect refers to 'MER', which is not placed
+5:8: minute 60 is out of range 0..=59
+6:5: unknown aspect angle 45
+7:5: longitude 360 is out of range [0, 360)

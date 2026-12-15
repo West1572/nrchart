@@ -6,7 +6,7 @@ use std::path::Path;
 
 #[test]
 fn conformance() {
-    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/conformance/v0.1");
+    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/conformance/v0.2");
     let bless = env::var("NRCHART_BLESS").as_deref() == Ok("1");
     let mut failures = Vec::new();
 

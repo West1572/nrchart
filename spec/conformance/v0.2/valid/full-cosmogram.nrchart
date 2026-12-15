@@ -1,0 +1,19 @@
+natal "Example"
+  SUN        23:15 Leo
+  Moon        4:02 Pisces
+  MER        24:10:44.30024 Leo R
+  VEN        17:48.5 Cancer
+  MAR        29:59 Scorpio
+  JUP        40.39563895600193
+  SAT        23.25 Sagittarius R
+  URA         3:17 Aquarius
+  NEP        20:05 Pis
+  PLU        29:59 Taurus
+  NOD        12 Ari R
+  SND        12 Lib R
+  Lilith      4:02 Gem
+
+  SUN -CNJ- MER
+  Moon -90- LIL
+  SUN -TRI- SAT
+  MAR -180- PLU
