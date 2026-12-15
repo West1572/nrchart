@@ -3,7 +3,7 @@ use std::fmt::{self, Write};
 use crate::geometry::{
     point, spread, WheelLayout, MIN_GAP, TICK_LENGTH_10_DEG, TICK_LENGTH_1_DEG, TICK_LENGTH_5_DEG,
 };
-use crate::glyphs::{body_glyph, sign_glyph};
+use crate::glyphs::{body_fill, body_glyph, sign_glyph};
 use crate::logo;
 use crate::theme::NEOREGUL;
 use crate::{parse, AspectKind, BodyRef, Chart, Diagnostic, Sign};
@@ -179,6 +179,7 @@ fn write_wheel(svg: &mut String, layout: &WheelLayout) -> fmt::Result {
         glyph(
             svg,
             sign_glyph(sign),
+            None,
             wheel_point(sign_radius, sign.start_longitude() + 15.0),
             SIGN_GLYPH_SCALE,
         )?;
@@ -245,6 +246,7 @@ fn write_planets(svg: &mut String, wheel: &crate::Wheel, layout: &WheelLayout) -
         glyph(
             svg,
             body_glyph(placement.body),
+            body_fill(placement.body).map(|path| (path, theme.planet_glyph)),
             wheel_point(layout.planet_glyph, longitude),
             PLANET_GLYPH_SCALE,
         )?;
@@ -313,15 +315,27 @@ fn glyph_group(svg: &mut String, id: &str, stroke: &str, scale: f64) -> fmt::Res
     )
 }
 
-fn glyph(svg: &mut String, path: &str, (x, y): (f64, f64), scale: f64) -> fmt::Result {
-    writeln!(
-        svg,
-        r#"<path transform="translate({} {}) scale({}) translate({3} {3})" d="{path}"/>"#,
+fn glyph(
+    svg: &mut String,
+    path: &str,
+    fill: Option<(&str, &str)>,
+    (x, y): (f64, f64),
+    scale: f64,
+) -> fmt::Result {
+    let transform = format_args!(
+        "translate({} {}) scale({}) translate({3} {3})",
         Number(x),
         Number(y),
         Number(scale),
         Number(-50.0)
-    )
+    );
+    if let Some((solid, colour)) = fill {
+        writeln!(
+            svg,
+            r#"<path transform="{transform}" d="{solid}" fill="{colour}" stroke="none"/>"#
+        )?;
+    }
+    writeln!(svg, r#"<path transform="{transform}" d="{path}"/>"#)
 }
 
 // Wheel values are bounded. Format integer hundredths to avoid a second
