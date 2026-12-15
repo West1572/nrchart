@@ -6,7 +6,7 @@ use crate::geometry::{
 use crate::glyphs::{body_glyph, sign_glyph};
 use crate::logo;
 use crate::theme::NEOREGUL;
-use crate::{parse, Chart, Diagnostic, Sign};
+use crate::{parse, AspectKind, BodyRef, Chart, Diagnostic, Sign};
 
 const CENTER: f64 = 300.0;
 const SIGN_GLYPH_SCALE: f64 = 0.30;
@@ -68,8 +68,69 @@ fn write_chart(svg: &mut String, chart: &Chart) -> fmt::Result {
         NEOREGUL.divider,
         Number(NEOREGUL.aspect_stroke_width)
     )?;
+    if !chart.aspects.is_empty() {
+        write_aspects(svg, chart, layout.aspect)?;
+    }
     write_logo(svg, layout.logo)?;
     writeln!(svg, "</svg>")
+}
+
+fn write_aspects(svg: &mut String, chart: &Chart, radius: f64) -> fmt::Result {
+    let longitude = |reference: BodyRef| {
+        chart
+            .wheels
+            .get(reference.wheel)?
+            .placements
+            .iter()
+            .find(|p| p.body == reference.body)
+            .map(|p| p.longitude.degrees())
+    };
+    writeln!(svg, r#"<g id="aspects" stroke-width="1.2">"#)?;
+    for aspect in &chart.aspects {
+        let (Some(a), Some(b)) = (longitude(aspect.from), longitude(aspect.to)) else {
+            // A manually constructed chart may contain unresolved references.
+            continue;
+        };
+        let color = match aspect.kind {
+            AspectKind::Square | AspectKind::Opposition => NEOREGUL.aspect_hard,
+            AspectKind::Sextile | AspectKind::Trine => NEOREGUL.aspect_soft,
+            AspectKind::Conjunction => {
+                // Keep a half-turn positive to break ties counterclockwise.
+                let arc = (b - a).rem_euclid(360.0);
+                let arc = if arc > 180.0 { arc - 360.0 } else { arc };
+                dot(
+                    svg,
+                    wheel_point(radius, a + arc / 2.0),
+                    3.5,
+                    NEOREGUL.aspect_soft,
+                )?;
+                continue;
+            }
+        };
+        let from = wheel_point(radius, a);
+        let to = wheel_point(radius, b);
+        writeln!(
+            svg,
+            r#"<line x1="{}" y1="{}" x2="{}" y2="{}" stroke="{color}"/>"#,
+            Number(from.0),
+            Number(from.1),
+            Number(to.0),
+            Number(to.1)
+        )?;
+        dot(svg, from, 2.5, color)?;
+        dot(svg, to, 2.5, color)?;
+    }
+    writeln!(svg, "</g>")
+}
+
+fn dot(svg: &mut String, (x, y): (f64, f64), radius: f64, color: &str) -> fmt::Result {
+    writeln!(
+        svg,
+        r#"<circle cx="{}" cy="{}" r="{}" fill="{color}"/>"#,
+        Number(x),
+        Number(y),
+        Number(radius)
+    )
 }
 
 fn write_logo(svg: &mut String, radius: f64) -> fmt::Result {
@@ -376,6 +437,80 @@ mod tests {
         assert_eq!(glyph_count(&svg, "planets"), 10);
         assert!(!svg.contains("NaN"));
         assert!(!svg.contains("inf"));
+    }
+
+    fn aspect_elements(svg: &str) -> &str {
+        svg.split_once("<g id=\"aspects\"")
+            .unwrap()
+            .1
+            .split_once(">\n")
+            .unwrap()
+            .1
+            .split_once("</g>")
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn aspect_lines_use_exact_positions_even_when_glyphs_spread() {
+        for (kind, color) in [
+            ("SQR", "#D62828"),
+            ("OPP", "#D62828"),
+            ("SXT", "#2E9E44"),
+            ("TRI", "#2E9E44"),
+        ] {
+            let svg = render(&format!(
+                "natal\nSUN 0\nMER 1\nLUN 90\nVEN 89\nSUN -{kind}- LUN"
+            ))
+            .unwrap();
+            assert_eq!(
+                aspect_elements(&svg),
+                format!(
+                    r#"<line x1="120" y1="300" x2="300" y2="480" stroke="{color}"/>
+<circle cx="120" cy="300" r="2.5" fill="{color}"/>
+<circle cx="300" cy="480" r="2.5" fill="{color}"/>
+"#
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn conjunction_is_one_dot_on_the_shorter_arc() {
+        for (a, b, x, y) in [
+            (88, 92, 300, 480),
+            (359, 1, 120, 300),
+            (1, 359, 120, 300),
+            (180, 0, 300, 120),
+        ] {
+            let svg = render(&format!("natal\nSUN {a}\nMER {b}\nSUN -CNJ- MER")).unwrap();
+            assert_eq!(
+                aspect_elements(&svg),
+                format!(
+                    r##"<circle cx="{x}" cy="{y}" r="3.5" fill="#2E9E44"/>
+"##
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn aspects_follow_source_order_between_circle_and_logo_disc() {
+        let svg = render("natal\nSUN 0\nMER 60\nLUN 180\nSUN -SXT- MER\nSUN -OPP- LUN").unwrap();
+        let elements = aspect_elements(&svg);
+        assert!(elements.find("#2E9E44").unwrap() < elements.find("#D62828").unwrap());
+        assert!(svg.find(r#"r="180" fill="none""#).unwrap() < svg.find(elements).unwrap());
+        assert!(svg.find(elements).unwrap() < svg.find(r#"r="62.5" fill="#).unwrap());
+    }
+
+    #[test]
+    fn omitting_aspects_preserves_every_other_byte() {
+        let mut chart = parse(EXAMPLE).unwrap();
+        chart.aspects.clear();
+        let reference = include_str!("../../../assets/example.svg");
+        let (before, group) = reference.split_once("<g id=\"aspects\"").unwrap();
+        let (_, after) = group.split_once("</g>\n").unwrap();
+        assert_eq!(render_chart(&chart), format!("{before}{after}"));
     }
 
     #[test]
