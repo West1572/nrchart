@@ -1,0 +1,19 @@
+natal "Seven aspects"
+  SUN 0
+  MER 4
+  VEN 31
+  MAR 60
+  JUP 90
+  SAT 120
+  URA 150
+  LUN 180
+  NEP 240
+  PLU 300
+
+  SUN -CNJ- MER
+  SUN -30- VEN
+  MAR -SXT- SAT
+  JUP -90- LUN
+  LUN -TRI- PLU
+  URA -150- PLU
+  NEP -OPP- MAR

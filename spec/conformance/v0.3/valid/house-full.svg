@@ -501,6 +501,14 @@
 <line x1="354.08" y1="471.68" x2="477.68" y2="328.83" stroke="#2E9E44"/>
 <circle cx="354.08" cy="471.68" r="2.5" fill="#2E9E44"/>
 <circle cx="477.68" cy="328.83" r="2.5" fill="#2E9E44"/>
+<circle cx="356.68" cy="181.12" r="10" fill="#FFF8E1"/>
+<circle cx="270.05" cy="383.42" r="10" fill="#FFF8E1"/>
+<circle cx="321.78" cy="369.15" r="10" fill="#FFF8E1"/>
+<circle cx="415.88" cy="400.26" r="10" fill="#FFF8E1"/>
+<path transform="translate(356.68 181.12) scale(0.16) translate(-50 -50)" d="M 18 18 L 82 18 L 82 82 L 18 82 Z" fill="none" stroke="#D62828" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(270.05 383.42) scale(0.16) translate(-50 -50)" d="M 50 16 L 88 82 L 12 82 Z" fill="none" stroke="#2E9E44" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(321.78 369.15) scale(0.16) translate(-50 -50)" d="M 44 71 A 15 15 0 1 1 14 71 A 15 15 0 1 1 44 71 Z M 40 60 L 60 40 M 56 29 A 15 15 0 1 1 86 29 A 15 15 0 1 1 56 29 Z" fill="none" stroke="#D62828" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(415.88 400.26) scale(0.16) translate(-50 -50)" d="M 13 50 L 87 50 M 31 17 L 69 83 M 31 83 L 69 17" fill="none" stroke="#2E9E44" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 <circle cx="300" cy="300" r="62.5" fill="#FFF8E1"/>
 <g id="logo" transform="translate(249.6 256.36) scale(0.45)">

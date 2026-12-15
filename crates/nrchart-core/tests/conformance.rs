@@ -176,3 +176,15 @@ fn invalid_houses() {
         }
     }
 }
+
+#[test]
+fn seven_aspects() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../spec/conformance/v0.3/valid/seven-aspects.nrchart");
+    check_file(
+        &path,
+        false,
+        env::var("NRCHART_BLESS").as_deref() == Ok("1"),
+    )
+    .unwrap();
+}

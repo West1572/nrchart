@@ -3,7 +3,7 @@ use std::fmt::{self, Write};
 use crate::geometry::{
     point, spread, WheelLayout, MIN_GAP, TICK_LENGTH_10_DEG, TICK_LENGTH_1_DEG, TICK_LENGTH_5_DEG,
 };
-use crate::glyphs::{body_fill, body_glyph, sign_glyph};
+use crate::glyphs::{body_fill, body_glyph, sign_glyph, ASPECT_PATHS};
 use crate::logo;
 use crate::theme::NEOREGUL;
 use crate::{parse, AspectKind, BodyRef, Chart, Diagnostic, Sign};
@@ -94,6 +94,8 @@ fn write_chart(svg: &mut String, chart: &Chart) -> fmt::Result {
 }
 
 fn write_aspects(svg: &mut String, chart: &Chart, layout: &WheelLayout) -> fmt::Result {
+    const GAP_RADIUS: f64 = 10.0;
+    let mut markers = Vec::new();
     let longitude = |reference: BodyRef| {
         chart
             .wheels
@@ -110,8 +112,7 @@ fn write_aspects(svg: &mut String, chart: &Chart, layout: &WheelLayout) -> fmt::
             continue;
         };
         let color = match aspect.kind {
-            // Minor aspect rendering is tracked in #36.
-            AspectKind::SemiSextile | AspectKind::Quincunx => continue,
+            AspectKind::SemiSextile | AspectKind::Quincunx => NEOREGUL.aspect_minor,
             AspectKind::Square | AspectKind::Opposition => NEOREGUL.aspect_hard,
             AspectKind::Sextile | AspectKind::Trine => NEOREGUL.aspect_soft,
             AspectKind::Conjunction => {
@@ -139,8 +140,56 @@ fn write_aspects(svg: &mut String, chart: &Chart, layout: &WheelLayout) -> fmt::
         )?;
         dot(svg, from, 2.5, color)?;
         dot(svg, to, 2.5, color)?;
+        let position = aspect_position(from, to, layout.logo + GAP_RADIUS);
+        let alternate = (aspect.kind == AspectKind::Quincunx)
+            .then(|| aspect_position(to, from, layout.logo + GAP_RADIUS));
+        markers.push((position, color, aspect.kind, alternate));
+    }
+    // Paint after all chords so later crossings cannot cut through a glyph.
+    for i in 0..markers.len() {
+        let (position, _, _, alternate) = markers[i];
+        // Both sides are equally close. Prefer a free gap for a quincunx
+        // while keeping oppositions on the first body's side.
+        if let Some(other) = alternate {
+            let space = |(x, y): (f64, f64)| {
+                markers
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, _)| i != *j)
+                    .map(|(_, &((a, b), ..))| (x - a).powi(2) + (y - b).powi(2))
+                    .fold((2.0 * GAP_RADIUS).powi(2), f64::min)
+            };
+            if space(other) > space(position) {
+                markers[i].0 = other;
+            }
+        }
+        dot(svg, markers[i].0, GAP_RADIUS, NEOREGUL.disc)?;
+    }
+    for ((x, y), color, kind, _) in markers {
+        let path = ASPECT_PATHS[usize::from(kind.angle() / 30)];
+        writeln!(
+            svg,
+            r#"<path transform="translate({} {}) scale(0.16) translate(-50 -50)" d="{path}" fill="none" stroke="{color}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>"#,
+            Number(x),
+            Number(y)
+        )?;
     }
     writeln!(svg, "</g>")
+}
+
+fn aspect_position(from: (f64, f64), to: (f64, f64), clearance: f64) -> (f64, f64) {
+    let x = (from.0 + to.0) / 2.0;
+    let y = (from.1 + to.1) / 2.0;
+    let distance_squared = (x - CENTER).powi(2) + (y - CENTER).powi(2);
+    if distance_squared >= clearance * clearance {
+        return (x, y);
+    }
+    // The radius to the midpoint is perpendicular to the chord. Move along
+    // the chord toward the first body until the gap clears the logo disc.
+    let dx = from.0 - x;
+    let dy = from.1 - y;
+    let factor = ((clearance * clearance - distance_squared) / (dx * dx + dy * dy)).sqrt();
+    (x + dx * factor, y + dy * factor)
 }
 
 fn dot(svg: &mut String, (x, y): (f64, f64), radius: f64, color: &str) -> fmt::Result {
@@ -490,26 +539,45 @@ mod tests {
     #[test]
     fn aspect_lines_use_exact_positions_even_when_glyphs_spread() {
         for (kind, color, angle, x, y) in [
-            ("SQR", "#D62828", 90, 300, 480.0),
-            ("OPP", "#D62828", 180, 480, 300.0),
-            ("SXT", "#2E9E44", 60, 210, 455.88),
-            ("TRI", "#2E9E44", 120, 390, 455.88),
+            ("SSX", "#8E44AD", 30, 144.12, 390.0),
+            ("QNX", "#8E44AD", 150, 455.88, 390.0),
+            ("SQR", "#D62828", 90, 300.0, 480.0),
+            ("OPP", "#D62828", 180, 480.0, 300.0),
+            ("SXT", "#2E9E44", 60, 210.0, 455.88),
+            ("TRI", "#2E9E44", 120, 390.0, 455.88),
         ] {
             let svg = render(&format!(
                 "natal\nSUN 0\nMER 1\nLUN {angle}\nVEN {}\nSUN -{kind}- LUN",
                 angle - 1
             ))
             .unwrap();
-            assert_eq!(
-                aspect_elements(&svg),
-                format!(
-                    r#"<line x1="120" y1="300" x2="{x}" y2="{y}" stroke="{color}"/>
+            assert!(aspect_elements(&svg).starts_with(&format!(
+                r#"<line x1="120" y1="300" x2="{x}" y2="{y}" stroke="{color}"/>
 <circle cx="120" cy="300" r="2.5" fill="{color}"/>
 <circle cx="{x}" cy="{y}" r="2.5" fill="{color}"/>
 "#
-                )
-            );
+            )));
         }
+    }
+
+    #[test]
+    fn aspect_gaps_clear_the_logo_and_follow_the_first_body() {
+        for (aspect, position) in [
+            ("SUN -SQR- MER", "210 390"),
+            ("SUN -QNX- VEN", "234.28 330.62"),
+            ("SUN -OPP- LUN", "227.5 300"),
+            ("LUN -OPP- SUN", "372.5 300"),
+        ] {
+            let svg = render(&format!("natal\nSUN 0\nMER 90\nVEN 150\nLUN 180\n{aspect}")).unwrap();
+            assert!(aspect_elements(&svg).contains(&format!("translate({position})")));
+        }
+    }
+
+    #[test]
+    fn quincunx_uses_the_free_side_when_an_opposition_occupies_its_gap() {
+        let svg =
+            render("natal\nSUN 0\nVEN 150\nMER 25\nLUN 205\nSUN -QNX- VEN\nMER -OPP- LUN").unwrap();
+        assert!(aspect_elements(&svg).contains("translate(341.6 359.38)"));
     }
 
     #[test]
