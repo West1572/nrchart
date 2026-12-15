@@ -279,11 +279,24 @@ pub struct Placement {
     pub retrograde: bool,
 }
 
-/// One set of body placements.
+/// Twelve house cusps in numerical order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Houses(pub(crate) [Longitude; 12]);
+
+impl Houses {
+    /// Returns the cusp for house 1 through 12, or None outside that range.
+    pub fn cusp(&self, number: usize) -> Option<Longitude> {
+        self.0.get(number.checked_sub(1)?).copied()
+    }
+}
+
+/// One set of body placements and optional house cusps.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Wheel {
     /// Placements in source order.
     pub placements: Vec<Placement>,
+    /// All twelve cusps when houses are declared.
+    pub houses: Option<Houses>,
 }
 
 /// A body on a particular wheel.

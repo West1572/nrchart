@@ -17,6 +17,8 @@
 //! - aspect of 'SUN' with itself
 //! - duplicate aspect 'SUN'–'MAR' (first defined on line 2)
 
+mod houses;
+
 use crate::{
     Aspect, AspectKind, Body, BodyRef, Chart, Diagnostic, Longitude, Placement, Sign, Wheel,
 };
@@ -28,6 +30,7 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
         wheels: vec![Wheel::default()],
         ..Chart::default()
     };
+    let mut houses = houses::Declarations::default();
     let mut pending = Vec::new();
     let mut diagnostics = Vec::new();
     let mut first_meaningful_line = true;
@@ -55,6 +58,9 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
             line.error(first.column, "misplaced header 'natal'");
             continue;
         }
+        if houses.parse_line(&mut line, first) {
+            continue;
+        }
         let second = line.next_token();
         if let Some(operator) = second.filter(|t| {
             t.text.chars().count() >= 3 && t.text.starts_with('-') && t.text.ends_with('-')
@@ -73,6 +79,7 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
         }
     }
 
+    chart.wheels[0].houses = houses.finish(&mut diagnostics);
     if first_meaningful_line {
         diagnostics.push(Diagnostic::new(1, 1, "expected header 'natal'"));
     }
@@ -289,6 +296,24 @@ impl<'a> Line<'a, '_> {
             self.error(first.column, format!("unknown body '{}'", first.text));
         }
 
+        let (longitude, retrograde) = self.position(first, position)?;
+        if self.diagnostics.len() != before {
+            return None;
+        }
+        let body = body?;
+        body_lines[body as usize] = Some(self.number);
+        Some(Placement {
+            body,
+            longitude,
+            retrograde: retrograde.is_some(),
+        })
+    }
+
+    fn position(
+        &mut self,
+        first: Token<'a>,
+        position: Option<Token<'a>>,
+    ) -> Option<(Longitude, Option<Token<'a>>)> {
         let Some(position) = position else {
             self.error(first.end_column(), "expected position");
             return None;
@@ -321,25 +346,15 @@ impl<'a> Line<'a, '_> {
             self.absolute_longitude(position)
         };
 
-        let retrograde = suffix.is_some_and(is_retrograde);
-        if retrograde {
+        let retrograde = suffix.filter(|t| is_retrograde(*t));
+        if retrograde.is_some() {
             suffix = self.next_token();
         }
         if let Some(token) = suffix {
             self.trailing(token, "placement");
         }
 
-        if self.diagnostics.len() != before {
-            return None;
-        }
-        let body = body?;
-        let longitude = longitude?;
-        body_lines[body as usize] = Some(self.number);
-        Some(Placement {
-            body,
-            longitude,
-            retrograde,
-        })
+        Some((longitude?, retrograde))
     }
 
     fn sign(&mut self, suffix: &mut Option<Token<'a>>, missing_column: usize) -> Option<Sign> {
