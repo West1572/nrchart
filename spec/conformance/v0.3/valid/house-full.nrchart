@@ -22,9 +22,14 @@ natal "full"
   URA 3:17 Aquarius
   NEP 20:05 Pis
   PLU 29:59 Taurus
+  NOD 20 Ari R
+  SND 20 Lib R
+  LIL 4:02 Gem
 
   SUN -CNJ- MER
   LUN -SQR- PLU
   SUN -TRI- SAT
   MAR -OPP- PLU
   MAR -SXT- URA
+  NEP -SSX- NOD
+  NEP -QNX- SUN

@@ -1,0 +1,7 @@
+11:7: aspect 'Sun' -CNJ- 'Moon' is 10.01° apart; expected 0° ± 10°
+12:7: aspect 'Sun' -SSX- 'Mercury' is 26.99° apart; expected 30° ± 3°
+13:9: aspect 'Venus' -30- 'Moon' is 33.01° apart; expected 30° ± 3°
+14:7: aspect 'Sun' -SQR- 'Mars' is 79.99° apart; expected 90° ± 10°
+15:7: aspect 'Sun' -90- 'Jupiter' is 100.01° apart; expected 90° ± 10°
+16:7: aspect 'Sun' -QNX- 'Saturn' is 146.99° apart; expected 150° ± 3°
+17:7: aspect 'Sun' -150- 'Uranus' is 153.01° apart; expected 150° ± 3°

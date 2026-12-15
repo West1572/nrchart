@@ -488,6 +488,7 @@
 </g>
 <circle cx="300" cy="300" r="180" fill="none" stroke="#D4870A" stroke-width="0.8"/>
 <g id="aspects" stroke-width="1.2">
+<g mask="url(#aspect-gaps)">
 <circle cx="378.32" cy="137.93" r="3.5" fill="#2E9E44"/>
 <line x1="253.51" y1="473.89" x2="470.18" y2="358.65" stroke="#D62828"/>
 <circle cx="253.51" cy="473.89" r="2.5" fill="#D62828"/>
@@ -501,10 +502,14 @@
 <line x1="129.82" y1="241.35" x2="171.14" y2="425.68" stroke="#2E9E44"/>
 <circle cx="129.82" cy="241.35" r="2.5" fill="#2E9E44"/>
 <circle cx="171.14" cy="425.68" r="2.5" fill="#2E9E44"/>
-<circle cx="361.85" cy="416.27" r="10" fill="#FFF8E1"/>
-<circle cx="250.76" cy="226.3" r="10" fill="#FFF8E1"/>
-<circle cx="231.46" cy="276.38" r="10" fill="#FFF8E1"/>
-<circle cx="150.48" cy="333.51" r="10" fill="#FFF8E1"/>
+</g>
+<mask id="aspect-gaps" maskUnits="userSpaceOnUse" x="0" y="0" width="600" height="600">
+<rect width="600" height="600" fill="white"/>
+<circle cx="361.85" cy="416.27" r="10" fill="black"/>
+<circle cx="250.76" cy="226.3" r="10" fill="black"/>
+<circle cx="231.46" cy="276.38" r="10" fill="black"/>
+<circle cx="150.48" cy="333.51" r="10" fill="black"/>
+</mask>
 <path transform="translate(361.85 416.27) scale(0.16) translate(-50 -50)" d="M 18 18 L 82 18 L 82 82 L 18 82 Z" fill="none" stroke="#D62828" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
 <path transform="translate(250.76 226.3) scale(0.16) translate(-50 -50)" d="M 50 16 L 88 82 L 12 82 Z" fill="none" stroke="#2E9E44" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
 <path transform="translate(231.46 276.38) scale(0.16) translate(-50 -50)" d="M 44 71 A 15 15 0 1 1 14 71 A 15 15 0 1 1 44 71 Z M 40 60 L 60 40 M 56 29 A 15 15 0 1 1 86 29 A 15 15 0 1 1 56 29 Z" fill="none" stroke="#D62828" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>

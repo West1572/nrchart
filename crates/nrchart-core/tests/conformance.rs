@@ -6,13 +6,13 @@ use std::path::Path;
 
 #[test]
 fn conformance() {
-    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/conformance/v0.2");
+    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/conformance");
     let bless = env::var("NRCHART_BLESS").as_deref() == Ok("1");
     let mut failures = Vec::new();
 
-    for directory in ["valid", "invalid"] {
+    for directory in ["v0.2/valid", "v0.2/invalid", "v0.3/valid", "v0.3/invalid"] {
         let path = suite.join(directory);
-        let invalid = directory == "invalid";
+        let invalid = directory.ends_with("/invalid");
         let entries = fs::read_dir(&path).and_then(|entries| {
             entries
                 .map(|entry| entry.map(|entry| entry.path()))
@@ -143,48 +143,4 @@ fn diagnostic_diff(expected: &[u8], actual: &str) -> String {
         row += 1;
     }
     diff
-}
-
-#[test]
-fn valid_houses() {
-    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/conformance/v0.3/valid");
-    for entry in fs::read_dir(suite).unwrap() {
-        let path = entry.unwrap().path();
-        if path
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .starts_with("house-")
-        {
-            check_file(&path, false, false).unwrap();
-        }
-    }
-}
-
-#[test]
-fn invalid_houses() {
-    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/conformance/v0.3/invalid");
-    for entry in fs::read_dir(suite).unwrap() {
-        let path = entry.unwrap().path();
-        if path
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .starts_with("house-")
-        {
-            check_file(&path, true, false).unwrap();
-        }
-    }
-}
-
-#[test]
-fn seven_aspects() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../spec/conformance/v0.3/valid/seven-aspects.nrchart");
-    check_file(
-        &path,
-        false,
-        env::var("NRCHART_BLESS").as_deref() == Ok("1"),
-    )
-    .unwrap();
 }

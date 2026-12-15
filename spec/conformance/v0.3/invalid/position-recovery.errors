@@ -1,0 +1,3 @@
+2:7: invalid degree '-5'
+3:9: only the last component may have a fraction
+4:7: degree 30 is out of range 0..=29; omit the sign for an absolute longitude
