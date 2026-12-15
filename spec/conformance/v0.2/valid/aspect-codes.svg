@@ -432,6 +432,14 @@
 <line x1="122.73" y1="331.26" x2="477.27" y2="268.74" stroke="#D62828"/>
 <circle cx="122.73" cy="331.26" r="2.5" fill="#D62828"/>
 <circle cx="477.27" cy="268.74" r="2.5" fill="#D62828"/>
+<circle cx="180.59" cy="400.2" r="10" fill="#FFF8E1"/>
+<circle cx="227" cy="404.26" r="10" fill="#FFF8E1"/>
+<circle cx="269.22" cy="384.57" r="10" fill="#FFF8E1"/>
+<circle cx="228.6" cy="312.59" r="10" fill="#FFF8E1"/>
+<path transform="translate(180.59 400.2) scale(0.16) translate(-50 -50)" d="M 13 50 L 87 50 M 31 17 L 69 83 M 31 83 L 69 17" fill="none" stroke="#2E9E44" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(227 404.26) scale(0.16) translate(-50 -50)" d="M 18 18 L 82 18 L 82 82 L 18 82 Z" fill="none" stroke="#D62828" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(269.22 384.57) scale(0.16) translate(-50 -50)" d="M 50 16 L 88 82 L 12 82 Z" fill="none" stroke="#2E9E44" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(228.6 312.59) scale(0.16) translate(-50 -50)" d="M 44 71 A 15 15 0 1 1 14 71 A 15 15 0 1 1 44 71 Z M 40 60 L 60 40 M 56 29 A 15 15 0 1 1 86 29 A 15 15 0 1 1 56 29 Z" fill="none" stroke="#D62828" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 <circle cx="300" cy="300" r="62.5" fill="#FFF8E1"/>
 <g id="logo" transform="translate(249.6 256.36) scale(0.45)">
