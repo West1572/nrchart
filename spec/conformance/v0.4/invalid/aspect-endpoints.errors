@@ -1,0 +1,4 @@
+6:1: duplicate aspect 'Mars'–'Sun' (first defined on line 5)
+7:9: aspect of 'SUN' with itself
+8:10: aspect refers to 'VEN', which is not placed
+9:10: unknown body 'ASC'

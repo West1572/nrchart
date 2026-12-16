@@ -12,9 +12,9 @@ chart "Example"
   Pluto    265.67
 
 aspects A
-  LUN -OPP- MER
-  MER -SQR- MAR
-  MAR -SXT- URA
-  SUN -TRI- PLU
-  VEN -TRI- NEP
+  LUN -180- MER
+  MER -90- MAR
+  MAR -60- URA
+  SUN -120- PLU
+  VEN -120- NEP
 end

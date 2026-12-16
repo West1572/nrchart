@@ -1,0 +1,6 @@
+2:10: expected sign
+3:11: expected sign
+4:5: degree and minute marks are not supported; write 23:15 instead
+4:12: unknown sign 'Leon'
+4:19: unexpected 'extra' after placement
+5:5: degree and minute marks are not supported; write 23:15 instead

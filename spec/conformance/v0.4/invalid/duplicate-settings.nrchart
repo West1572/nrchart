@@ -1,0 +1,13 @@
+settings
+theme iris
+theme ink
+orb 120 3
+orb TRI 4
+end
+chart
+node true
+node mean
+aspects A
+mode manual
+mode off
+end

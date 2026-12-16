@@ -1,7 +1,7 @@
 # NRChart conformance suite
 
 This suite defines the language contract every NRChart implementation must pass.
-The [v0.3 suite](../v0.3.md) runs both the shared cases in `v0.2/` and the new cases in `v0.3/`.
+Only [v0.4](../v0.4.md) runs in the current harness. The v0.2 and v0.3 suites remain as history.
 The v0.1 suite remains available in the `v0.1.0` tag.
 
 - `<version>/valid/<name>.nrchart` contains valid UTF-8 source. Its matching

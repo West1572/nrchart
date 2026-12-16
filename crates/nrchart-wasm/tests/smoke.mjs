@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initSync, render, version } from '../pkg/nrchart_wasm.js';
 
+const pkg = JSON.parse(readFileSync(new URL('../pkg/package.json', import.meta.url), 'utf8'));
+assert.equal(pkg.homepage, 'https://neoregul.com');
+assert.equal(pkg.repository.url, 'https://github.com/West1572/nrchart');
+
 const wasm = readFileSync(new URL('../pkg/nrchart_wasm_bg.wasm', import.meta.url));
 initSync({ module: wasm });
 

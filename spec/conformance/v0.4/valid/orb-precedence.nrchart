@@ -1,0 +1,16 @@
+settings
+kinds major
+orb 30 0
+orb all 1
+end
+chart
+SUN 0
+LUN 33
+MAR 94.5
+aspects A
+SUN -30- LUN
+SUN -90- MAR
+orb SQR 4.5
+orb all 3
+kinds 30 90
+end

@@ -1,0 +1,14 @@
+settings
+orient aries
+houses on
+asc-dsc on
+angles off
+mc-ic off
+labels on
+end
+chart
+node mean
+lilith osculating
+ASC 15
+MC 290
+SouthNode 3 Aquarius R

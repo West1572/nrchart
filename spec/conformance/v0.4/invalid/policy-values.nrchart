@@ -1,0 +1,10 @@
+settings
+kinds 45
+orb all -1
+end
+chart
+aspects A
+mode on
+kinds TRI 120
+orb 90 15.1
+end

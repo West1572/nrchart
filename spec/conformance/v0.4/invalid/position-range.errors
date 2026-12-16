@@ -1,0 +1,5 @@
+2:5: longitude 360 is out of range [0, 360)
+3:5: degree 30 is out of range 0..=29; omit the sign for an absolute longitude
+4:5: degree 30 is out of range 0..=29
+5:7: minute 60 is out of range 0..=59
+6:9: second 60 is out of range 0..=59

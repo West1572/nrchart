@@ -22,9 +22,9 @@ chart "Natal chart with houses"
   PLU 29:59 Taurus
 
 aspects A
-  SUN -CNJ- MER
-  LUN -SQR- PLU
-  SUN -TRI- SAT
-  MAR -OPP- PLU
-  MAR -SXT- URA
+  SUN -0- MER
+  LUN -90- PLU
+  SUN -120- SAT
+  MAR -180- PLU
+  MAR -60- URA
 end

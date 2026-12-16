@@ -1,0 +1,6 @@
+2:4: expected position
+3:5: invalid position 'abc'
+4:5: invalid degree '-5'
+5:7: invalid minute 'x'
+6:9: invalid second 'x'
+7:5: only the last component may have a fraction
