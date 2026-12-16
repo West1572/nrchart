@@ -338,7 +338,7 @@ pub struct BodyRef {
     pub body: Body,
 }
 
-/// An explicitly declared aspect.
+/// A manual or automatically selected aspect.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Aspect {
     /// Stable index before filtering or layout.
@@ -349,8 +349,15 @@ pub struct Aspect {
     pub to: BodyRef,
     /// Declared relationship between the endpoints.
     pub kind: AspectKind,
-    /// One-based source line.
+    /// One-based manual source line, or zero for an automatic match.
     pub line: usize,
+}
+
+impl Aspect {
+    /// Source line for a manual declaration, or None for an automatic match.
+    pub fn source_line(&self) -> Option<usize> {
+        (self.line != 0).then_some(self.line)
+    }
 }
 
 /// Supported aspect types, with their nominal angles in degrees.
@@ -533,7 +540,7 @@ pub struct Chart {
     pub title: Option<String>,
     /// Wheels in source order.
     pub wheels: Vec<Wheel>,
-    /// Visible aspects in source order.
+    /// Resolved manual aspects in source order, then automatic matches in body order.
     pub aspects: Vec<Aspect>,
 }
 

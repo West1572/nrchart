@@ -210,10 +210,11 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
     chart.title = chart.settings.title.clone().or_else(|| wheel.title.clone());
     chart.wheels.push(wheel);
     if layer_line.is_some() {
-        aspects::resolve(pending, &mut layer, &mut chart, &mut diagnostics);
+        aspects::validate(pending, &mut layer, &chart, &mut diagnostics);
         chart.layers.push(layer);
     }
     if diagnostics.is_empty() {
+        chart.aspects = crate::aspects::resolve(&chart);
         Ok(chart)
     } else {
         diagnostics.sort_by_key(|e| (e.line, e.column));
