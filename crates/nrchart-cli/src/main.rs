@@ -104,51 +104,95 @@ fn main() -> ExitCode {
     }
 }
 
-fn same_file(input: &Path, output: &Path) -> bool {
-    if input == output {
-        return true;
+#[cfg(unix)]
+fn file_id(file: &fs::File) -> io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata()?;
+    Ok((metadata.dev(), metadata.ino()))
+}
+
+#[cfg(windows)]
+fn file_id(file: &fs::File) -> io::Result<(u64, [u8; 16])> {
+    use std::os::windows::io::{AsRawHandle, RawHandle};
+
+    // FILE_ID_INFO includes the full file index on both NTFS and ReFS.
+    #[repr(C)]
+    struct FileIdInfo {
+        volume: u64,
+        index: [u8; 16],
     }
-    #[cfg(unix)]
-    if let (Ok(a), Ok(b)) = (input.metadata(), output.metadata()) {
-        use std::os::unix::fs::MetadataExt;
-        // Canonical paths alone miss hard links.
-        return (a.dev(), a.ino()) == (b.dev(), b.ino());
+    const FILE_ID_INFO: i32 = 18;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFileInformationByHandleEx(
+            file: RawHandle,
+            class: i32,
+            info: *mut FileIdInfo,
+            size: u32,
+        ) -> i32;
     }
-    matches!((input.canonicalize(), output.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    let mut info = FileIdInfo {
+        volume: 0,
+        index: [0; 16],
+    };
+    // SAFETY: the file stays open and the writable buffer matches the class and size.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FILE_ID_INFO,
+            &mut info,
+            std::mem::size_of::<FileIdInfo>() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok((info.volume, info.index))
+}
+
+fn write_svg(input: Option<&fs::File>, path: &Path, svg: &str) -> io::Result<()> {
+    // Check the same handle we truncate, even if a path changes during rendering.
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .create_new(cfg!(not(any(unix, windows))) && input.is_some())
+        .truncate(false)
+        .open(path)?;
+    #[cfg(any(unix, windows))]
+    if let Some(input) = input {
+        if file_id(input)? == file_id(&output)? {
+            return Err(io::Error::other("output would overwrite the input file"));
+        }
+    }
+    output.set_len(0)?;
+    output.write_all(svg.as_bytes())
 }
 
 fn run(input: &Path, action: Action<'_>) -> ExitCode {
     let mut source = String::new();
+    let mut input_file = None;
     let input_name = if input.as_os_str() == "-" {
         if let Err(error) = io::stdin().read_to_string(&mut source) {
             return io_error("read", "<stdin>", error);
         }
         "<stdin>".into()
     } else {
-        if let Action::Render {
-            output: Some(output),
-        } = action
-        {
-            if same_file(input, output) {
-                eprintln!(
-                    "error: output would overwrite the input file '{}'",
-                    input.display()
-                );
-                return ExitCode::from(2);
-            }
-        }
         let path = input.to_string_lossy();
-        match fs::read_to_string(input) {
-            Ok(text) => source = text,
+        let mut file = match fs::File::open(input) {
+            Ok(file) => file,
             Err(error) => return io_error("read", &path, error),
+        };
+        if let Err(error) = file.read_to_string(&mut source) {
+            return io_error("read", &path, error);
         }
+        input_file = Some(file);
         path
     };
 
     let result = match action {
         Action::Check => nrchart_core::parse(&source).map(|_| ExitCode::SUCCESS),
         Action::Render { output } => nrchart_core::render(&source).map(|svg| match output {
-            Some(path) => match fs::write(path, svg.as_bytes()) {
+            Some(path) => match write_svg(input_file.as_ref(), path, &svg) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => io_error("write", &path.to_string_lossy(), error),
             },

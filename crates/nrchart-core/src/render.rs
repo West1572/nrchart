@@ -31,18 +31,52 @@ pub fn render_with_options(
 ) -> Result<String, Vec<Diagnostic>> {
     let chart = parse(source)?;
     let style = theme::resolve(options.theme.as_deref()).map_err(|error| vec![error])?;
-    Ok(render_styled(&chart, style))
+    render_styled(&chart, style)
 }
 
 /// Renders a chart as a standalone SVG using the neoregul theme.
-pub fn render_chart(chart: &Chart) -> String {
+///
+/// Requires exactly one wheel (which may be empty), at most one placement
+/// per body and two resolved endpoints for each aspect. Structural errors
+/// without a source location are reported at line 1, column 1.
+pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
     render_styled(chart, &theme::NEOREGUL)
 }
 
-fn render_styled(chart: &Chart, theme: &Style) -> String {
+fn render_styled(chart: &Chart, theme: &Style) -> Result<String, Vec<Diagnostic>> {
+    let [wheel] = chart.wheels.as_slice() else {
+        return Err(vec![Diagnostic::new(1, 1, "expected exactly one wheel")]);
+    };
+    let mut placed = [false; crate::Body::ALL.len()];
+    for placement in &wheel.placements {
+        let slot = &mut placed[placement.body as usize];
+        if *slot {
+            return Err(vec![Diagnostic::new(
+                1,
+                1,
+                format!("duplicate placement for '{}'", placement.body.code()),
+            )]);
+        }
+        *slot = true;
+    }
+    for aspect in &chart.aspects {
+        for endpoint in [aspect.from, aspect.to] {
+            if endpoint.wheel != 0 || !placed[endpoint.body as usize] {
+                return Err(vec![Diagnostic::new(
+                    aspect.line.max(1),
+                    1,
+                    format!(
+                        "unresolved aspect endpoint '{}' on wheel {}",
+                        endpoint.body.code(),
+                        endpoint.wheel
+                    ),
+                )]);
+            }
+        }
+    }
     let mut svg = String::new();
     write_chart(&mut svg, chart, theme).expect("writing to a String cannot fail");
-    svg
+    Ok(svg)
 }
 
 fn write_chart(svg: &mut String, chart: &Chart, theme: &Style) -> fmt::Result {
@@ -151,10 +185,8 @@ fn write_aspects(
         writeln!(svg, r#"<g mask="url(#aspect-gaps)">"#)?;
     }
     for aspect in &chart.aspects {
-        let (Some(a), Some(b)) = (longitude(aspect.from), longitude(aspect.to)) else {
-            // A manually constructed chart may contain unresolved references.
-            continue;
-        };
+        let a = longitude(aspect.from).expect("validated aspect endpoint");
+        let b = longitude(aspect.to).expect("validated aspect endpoint");
         let chord = match aspect.kind {
             AspectKind::SemiSextile | AspectKind::Quincunx => theme.aspect_minor,
             AspectKind::Square | AspectKind::Opposition => theme.aspect_hard,
@@ -546,7 +578,7 @@ mod tests {
 
     #[test]
     fn default_and_explicit_neoregul_match_render_chart() {
-        let expected = render_chart(&parse(EXAMPLE).unwrap());
+        let expected = render_chart(&parse(EXAMPLE).unwrap()).unwrap();
         let mut options = RenderOptions::default();
         assert_eq!(options.theme, None);
         assert_eq!(render_with_options(EXAMPLE, &options).unwrap(), expected);
@@ -650,7 +682,7 @@ mod tests {
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">"#
         ));
         assert_eq!(svg, render(EXAMPLE).unwrap());
-        assert_eq!(svg, render_chart(&parse(EXAMPLE).unwrap()));
+        assert_eq!(svg, render_chart(&parse(EXAMPLE).unwrap()).unwrap());
         assert_eq!(glyph_count(&svg, "signs"), 12);
         assert_eq!(glyph_count(&svg, "planets"), 10);
         assert!(!svg.contains("NaN"));
@@ -748,7 +780,30 @@ mod tests {
         let reference = include_str!("../../../assets/example.svg");
         let (before, group) = reference.split_once("<g id=\"aspects\"").unwrap();
         let (_, after) = group.split_once("</g>\n").unwrap();
-        assert_eq!(render_chart(&chart), format!("{before}{after}"));
+        assert_eq!(render_chart(&chart).unwrap(), format!("{before}{after}"));
+    }
+
+    #[test]
+    fn rejects_invalid_models() {
+        let mut chart = Chart::default();
+        assert!(render_chart(&chart).is_err());
+        chart.wheels.push(crate::Wheel::default());
+        assert!(render_chart(&chart).is_ok());
+        chart.wheels.push(chart.wheels[0].clone());
+        assert!(render_chart(&chart).is_err());
+        let mut chart = parse("natal\nSUN 0\nMAR 90\nSUN -90- MAR").unwrap();
+        chart.wheels.push(crate::Wheel::default());
+        assert!(render_chart(&chart).is_err());
+        chart.wheels.pop();
+        let wheel = &mut chart.wheels[0];
+        wheel.placements.push(wheel.placements[0].clone());
+        assert!(render_chart(&chart).is_err());
+        chart.wheels[0].placements.pop();
+        chart.aspects[0].from.wheel = 1;
+        assert!(render_chart(&chart).is_err());
+        chart.aspects[0].from.wheel = 0;
+        chart.wheels[0].placements.pop();
+        assert_eq!(render_chart(&chart).unwrap_err()[0].line, 4);
     }
 
     #[test]
@@ -791,8 +846,9 @@ mod tests {
     fn title_escapes_xml_metacharacters() {
         let svg = render_chart(&Chart {
             title: Some("<A & B> \"C's\"".into()),
-            ..Chart::default()
-        });
+            ..parse("natal").unwrap()
+        })
+        .unwrap();
         assert_well_formed(&svg);
         assert!(svg.contains("<title>&lt;A &amp; B&gt; &quot;C&apos;s&quot;</title>"));
         assert!(render("natal \"Parsed title\"")

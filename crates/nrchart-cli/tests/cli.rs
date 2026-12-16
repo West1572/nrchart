@@ -49,7 +49,7 @@ fn refuses_to_overwrite_input() {
     fs::write(&input, EXAMPLE).unwrap();
     fs::create_dir(temp.0.join("sub")).unwrap();
     let paths = [input.clone(), temp.0.join("sub/../chart.nrchart")];
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let paths = {
         let link = temp.0.join("link");
         fs::hard_link(&input, &link).unwrap();
@@ -65,7 +65,7 @@ fn refuses_to_overwrite_input() {
             .unwrap();
         assert_eq!(result.status.code(), Some(2));
         assert!(String::from_utf8_lossy(&result.stderr).contains("overwrite the input"));
-        assert_eq!(fs::read_to_string(&input).unwrap(), EXAMPLE);
+        assert_eq!(fs::read(&input).unwrap(), EXAMPLE.as_bytes());
     }
 }
 

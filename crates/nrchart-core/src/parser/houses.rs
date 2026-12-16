@@ -1,11 +1,11 @@
-use super::{Line, Token};
+use super::{Angle, Line, Token};
 use crate::{Diagnostic, Houses, Longitude};
 
 #[derive(Default)]
 pub(super) struct Declarations {
     lines: [Option<usize>; 12],
     last: Option<(usize, usize)>,
-    cusps: [Option<Longitude>; 12],
+    cusps: [Option<(Longitude, Angle)>; 12],
     previous: Option<usize>,
     zodiac_error: bool,
 }
@@ -61,7 +61,7 @@ impl Declarations {
         n: usize,
         column: usize,
         position: usize,
-        value: Longitude,
+        (value, exact): (Longitude, Angle),
     ) {
         if let Some(prev) = self.previous {
             if n < prev {
@@ -69,19 +69,18 @@ impl Declarations {
                 return;
             }
             // Sort around the first valid cusp without summing floating-point gaps.
-            let origin = self.cusps.iter().flatten().next().unwrap().degrees();
-            let key = |x: Longitude| (x.degrees() < origin, x.degrees());
-            let prior = self.cusps[prev - 1].unwrap();
-            if !self.zodiac_error && key(value) <= key(prior) {
-                let message = if let Some(first) =
-                    self.cusps[0].filter(|first| first.degrees() == value.degrees())
+            let (_, origin) = self.cusps.iter().flatten().next().unwrap();
+            let (prior, previous) = self.cusps[prev - 1].as_ref().unwrap();
+            if !self.zodiac_error && !exact.follows(previous, origin) {
+                let message = if let Some((first, _)) =
+                    self.cusps[0].as_ref().filter(|(_, angle)| *angle == exact)
                 {
-                    format!("cusp of 'H{n}' ({}) coincides with 'H1' ({}); every house must span more than 0°", label(value), label(first))
+                    format!("cusp of 'H{n}' ({}) coincides with 'H1' ({}); every house must span more than 0°", label(value), label(*first))
                 } else {
                     format!(
                         "cusp of 'H{n}' ({}) does not follow 'H{prev}' ({}) in zodiac order",
                         label(value),
-                        label(prior)
+                        label(*prior)
                     )
                 };
                 line.error(position, message);
@@ -89,7 +88,7 @@ impl Declarations {
             }
         }
         self.previous = Some(n);
-        self.cusps[n - 1] = Some(value);
+        self.cusps[n - 1] = Some((value, exact));
     }
 
     pub(super) fn finish(self, diagnostics: &mut Vec<Diagnostic>) -> Option<Houses> {
@@ -109,7 +108,7 @@ impl Declarations {
             ));
         }
         if self.cusps.iter().all(Option::is_some) && !self.zodiac_error {
-            Some(Houses(self.cusps.map(Option::unwrap)))
+            Some(Houses(self.cusps.map(|c| c.unwrap().0)))
         } else {
             None
         }
