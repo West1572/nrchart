@@ -6,7 +6,7 @@
 
 ## Status and roadmap
 
-v0.5 is the last library milestone before 1.0. Build from this checkout to try several charts together. Existing v0.4 charts keep their exact SVG output.
+v0.5 is the last library milestone before 1.0. Download the [v0.5.0 release](https://github.com/West1572/nrchart/releases/tag/v0.5.0) to draw several charts together. Existing v0.4 charts require no edits.
 
 ## Gallery
 
