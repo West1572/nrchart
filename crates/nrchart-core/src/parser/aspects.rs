@@ -72,15 +72,15 @@ impl<'a> Line<'a, '_> {
     }
 }
 
-pub(super) fn resolve(
+pub(super) fn validate(
     pending: Vec<Pending<'_>>,
     layer: &mut Layer,
-    chart: &mut Chart,
+    chart: &Chart,
     errors: &mut Vec<Diagnostic>,
 ) {
     let mut pairs = BTreeMap::new();
     let global = &chart.settings.filter;
-    let selected = layer.filter.kinds.as_ref().or(global.kinds.as_ref());
+
     for Pending {
         line,
         from,
@@ -136,22 +136,11 @@ pub(super) fn resolve(
             ));
             continue;
         }
-        let default = kind.orb().to_string();
-        let orb = layer
-            .filter
-            .orb(kind)
-            .or_else(|| global.orb(kind))
-            .unwrap_or(&default);
-        if !a.within_orb(b, kind.angle(), &Angle::new(orb, 0)) {
+        if let Err(message) = crate::aspects::validate_orb(a, b, kind, global, &layer.filter) {
             errors.push(Diagnostic::new(
                 line,
                 operator.column,
-                format!(
-                    "aspect '{first}' {} '{last}' is {}° apart; expected {}° ± {orb}°",
-                    operator.text,
-                    a.separation(b).rounded_degrees(),
-                    kind.angle()
-                ),
+                format!("aspect '{first}' {} '{last}' {message}", operator.text),
             ));
             continue;
         }
@@ -163,9 +152,6 @@ pub(super) fn resolve(
             to: to.reference,
             kind,
         };
-        if layer.mode != Some(Mode::Off) && selected.is_none_or(|kinds| kinds.contains(&kind)) {
-            chart.aspects.push(aspect.clone());
-        }
         layer.lines.push(aspect);
     }
 }

@@ -41,7 +41,7 @@ impl Angle {
         }
     }
 
-    fn difference(&self, other: &Self) -> Self {
+    pub(crate) fn difference(&self, other: &Self) -> Self {
         let (low, high) = (self.min(other), self.max(other));
         let mut fraction = vec![0; low.fraction.len().max(high.fraction.len())];
         let mut borrow = 0;
@@ -65,6 +65,7 @@ impl Angle {
         Self::new("360", 0).difference(&direct).min(direct)
     }
 
+    #[cfg(test)]
     pub(crate) fn within_orb(&self, other: &Self, angle: u16, orb: &Self) -> bool {
         self.separation(other)
             .difference(&Self::new("0", angle.into()))

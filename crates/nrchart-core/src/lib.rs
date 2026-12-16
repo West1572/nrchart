@@ -7,6 +7,7 @@
 
 #![warn(missing_docs)]
 
+mod aspects;
 mod diagnostic;
 mod exact;
 #[doc(hidden)]

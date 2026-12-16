@@ -1,0 +1,14 @@
+settings
+  kinds SSX
+  orb SQR 0
+end
+chart
+  SUN 359
+  LUN 29
+  MAR 91
+aspects A
+  mode auto
+  kinds major
+  orb all 0
+  orb SQR 2
+end
