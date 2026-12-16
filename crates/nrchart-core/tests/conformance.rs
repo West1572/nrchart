@@ -10,7 +10,7 @@ fn conformance() {
     let bless = env::var("NRCHART_BLESS").as_deref() == Ok("1");
     let mut failures = Vec::new();
 
-    for directory in ["v0.4/invalid", "v0.4/valid", "v0.5/invalid"] {
+    for directory in ["v0.4/invalid", "v0.4/valid", "v0.5/invalid", "v0.5/valid"] {
         let path = suite.join(directory);
         let invalid = directory.ends_with("/invalid");
         let entries = fs::read_dir(&path).and_then(|entries| {

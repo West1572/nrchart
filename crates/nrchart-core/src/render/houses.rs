@@ -2,8 +2,13 @@ use super::{line, Number, Style};
 use crate::layout::{AxisMarker, HouseLayout, Stroke};
 use std::fmt::{self, Write};
 
-pub(super) fn write_houses(svg: &mut String, houses: &HouseLayout, theme: &Style) -> fmt::Result {
-    writeln!(svg, r#"<g id="houses" fill="none">"#)?;
+pub(super) fn write_houses(
+    svg: &mut String,
+    houses: &HouseLayout,
+    theme: &Style,
+    suffix: &str,
+) -> fmt::Result {
+    writeln!(svg, r#"<g id="houses{suffix}" fill="none">"#)?;
 
     for item in &houses.lines {
         let (color, width) = match item.stroke {
@@ -24,7 +29,7 @@ pub(super) fn write_houses(svg: &mut String, houses: &HouseLayout, theme: &Style
             writeln!(svg, "</g>")?;
         }
         if let Stroke::Cusp((from, to)) = item.stroke {
-            if theme.cusp_band != theme.cusp {
+            if from != to && theme.cusp_band != theme.cusp {
                 writeln!(svg, r#"<g stroke="{}">"#, theme.cusp_band)?;
 
                 line(svg, from, to)?;

@@ -1,0 +1,27 @@
+settings
+  theme eclipse
+  labels off
+end
+chart "Outer" as A
+  SUN 0
+  MER 2 R
+  MAR 90
+end
+chart "Middle" as B
+  SUN 90
+  MAR 0
+end
+chart as C
+  SUN 0
+  MAR 90
+end
+aspects A
+  SUN -90- MAR
+end
+aspects B
+  SUN -90- MAR
+end
+aspects A and C
+  SUN -90- MAR
+  MER -0- SUN
+end

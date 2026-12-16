@@ -54,7 +54,6 @@ pub(crate) struct Style {
     pub mc_dash: Option<&'static str>,
     #[allow(dead_code)]
     pub error: &'static str,
-    #[allow(dead_code)]
     pub layer_accents: [&'static str; 4],
 }
 

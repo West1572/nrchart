@@ -1,0 +1,40 @@
+settings
+  title "Anna and Ben"
+  theme neoregul
+  orient asc B
+end
+
+chart "Anna" as A
+  accent #905300
+  house-system "Whole Sign"
+  node true
+  lilith mean
+  ASC 17:20 Leo
+  MC 5:10 Tau
+  H1 0 Leo
+  H2 0 Vir
+  H3 0 Lib
+  H4 0 Sco
+  H5 0 Sag
+  H6 0 Cap
+  SUN 10
+  LUN 130 R
+end
+
+chart "Ben" as B
+  ref "record-42"
+  label "Ben & Co"
+  labels off
+  ASC 15 Leo
+  SUN 12
+  VEN 190
+end
+
+aspects A
+  SUN -120- LUN
+end
+
+aspects A and B
+  SUN -0- SUN
+  SUN -180- VEN
+end

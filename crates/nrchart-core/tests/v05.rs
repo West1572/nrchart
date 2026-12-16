@@ -119,10 +119,7 @@ fn bare_orientation_and_display_precedence() {
 fn render_boundary_and_single_chart_equivalence() {
     let source = "chart as X\nend\nchart as Y\nend";
     for result in [render(source), render_chart(&parse(source).unwrap())] {
-        assert_eq!(
-            result.unwrap_err(),
-            [Diagnostic::new(0, 0, "several charts are not drawn yet")]
-        );
+        assert!(result.unwrap().contains(r#"id="legend""#));
     }
     let short = render("settings\nlabels off\nangles off\nend\nchart\nSUN 1\nASC 0").unwrap();
     assert_eq!(
@@ -139,4 +136,28 @@ fn edited_orientation_must_reference_a_wheel() {
         render_chart(&chart).unwrap_err(),
         [Diagnostic::new(0, 0, "unknown orientation wheel")]
     );
+}
+
+#[test]
+fn ring_ids_metadata_and_overrides() {
+    let source = include_str!("../../../spec/conformance/v0.5/valid/two.nrchart");
+    let svg = nrchart_core::render_with_options(
+        source,
+        &nrchart_core::RenderOptions {
+            theme: Some("ink".into()),
+        },
+    )
+    .unwrap();
+    assert!(svg.contains("<desc>Ring 1: house-system Whole Sign, node true, lilith mean; Ring 2: ref record-42</desc>"));
+    assert!(svg.contains("Ben &amp; Co"));
+    assert!(svg.contains(r##"fill="#905300""##));
+    let mut ids = std::collections::BTreeSet::new();
+    for suffix in svg.split(" id=\"").skip(1) {
+        assert!(ids.insert(suffix.split('"').next().unwrap()));
+    }
+    assert!(ids.contains("houses-1") && ids.contains("houses-2"));
+    let single = render("chart\naccent #112233\nref \"A&B\"\nSUN 0").unwrap();
+    assert!(single.contains(r##"stroke="#112233""##));
+    assert!(single.contains("<desc>ref A&amp;B</desc>"));
+    assert!(!single.contains("legend"));
 }
