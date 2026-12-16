@@ -420,17 +420,18 @@ fn write_planets(svg: &mut String, ring: &Ring, theme: &Style) -> fmt::Result {
 
     for body in &ring.bodies {
         let placement = body.placement;
-        let (x, y) = body.label;
-        // Keep the label narrower than the 28 px minimum center spacing.
-        writeln!(
-            svg,
-            r#"<text x="{}" y="{}" textLength="{}" lengthAdjust="spacingAndGlyphs">{:02}°{:02}′</text>"#,
-            Number(x),
-            Number(y),
-            Number(theme.label_length),
-            placement.longitude.degree_in_sign(),
-            placement.longitude.minute(),
-        )?;
+        if let Some((x, y)) = body.label {
+            // Keep the label narrower than the 28 px minimum center spacing.
+            writeln!(
+                svg,
+                r#"<text x="{}" y="{}" textLength="{}" lengthAdjust="spacingAndGlyphs">{:02}°{:02}′</text>"#,
+                Number(x),
+                Number(y),
+                Number(theme.label_length),
+                placement.longitude.degree_in_sign(),
+                placement.longitude.minute(),
+            )?;
+        }
         if let Some((x, y)) = body.retrograde {
             writeln!(svg, r#"<text x="{}" y="{}">R</text>"#, Number(x), Number(y),)?;
         }

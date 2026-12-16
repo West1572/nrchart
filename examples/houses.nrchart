@@ -1,3 +1,7 @@
+settings
+  orient asc
+end
+
 chart "Natal chart with houses"
   H1 259
   H2 313

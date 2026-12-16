@@ -397,7 +397,17 @@
 <g id="houses" fill="none">
 <g stroke="#CE3038" stroke-width="2.8">
 <line x1="300" y1="300" x2="-24" y2="300"/>
-<path d="M -29 300 l 15 -7 v 14 Z" stroke="none" fill="#CE3038"/>
+<path d="M -29 300 L -14 293 L -14 307 Z" stroke="none" fill="#CE3038"/>
+</g>
+<g stroke="#CE3038" stroke-width="2.8">
+<line x1="300" y1="300" x2="614" y2="300"/>
+</g>
+<g stroke="#206BC4" stroke-width="2.8">
+<line x1="300" y1="300" x2="288.89" y2="-18.21"/>
+<circle cx="288.69" cy="-23.8" r="5.6"/>
+</g>
+<g stroke="#206BC4" stroke-width="2.8">
+<line x1="300" y1="300" x2="310.96" y2="613.81"/>
 </g>
 <g stroke="#2C2C2C" stroke-width="0.7">
 <line x1="218.28" y1="460.38" x2="157.45" y2="579.78"/>
@@ -405,27 +415,17 @@
 <g stroke="#2C2C2C" stroke-width="0.7">
 <line x1="290.58" y1="479.75" x2="283.57" y2="613.57"/>
 </g>
-<g stroke="#206BC4" stroke-width="2.8">
-<line x1="300" y1="300" x2="310.96" y2="613.81"/>
-</g>
 <g stroke="#2C2C2C" stroke-width="0.7">
 <line x1="318.82" y1="479.01" x2="332.82" y2="612.28"/>
 </g>
 <g stroke="#2C2C2C" stroke-width="0.7">
 <line x1="334.35" y1="476.69" x2="359.91" y2="608.23"/>
 </g>
-<g stroke="#CE3038" stroke-width="2.8">
-<line x1="300" y1="300" x2="614" y2="300"/>
-</g>
 <g stroke="#2C2C2C" stroke-width="0.7">
 <line x1="381.72" y1="139.62" x2="442.55" y2="20.22"/>
 </g>
 <g stroke="#2C2C2C" stroke-width="0.7">
 <line x1="309.42" y1="120.25" x2="316.43" y2="-13.57"/>
-</g>
-<g stroke="#206BC4" stroke-width="2.8">
-<line x1="300" y1="300" x2="288.89" y2="-18.21"/>
-<circle cx="288.69" cy="-23.8" r="5.6"/>
 </g>
 <g stroke="#2C2C2C" stroke-width="0.7">
 <line x1="281.18" y1="120.99" x2="267.18" y2="-12.28"/>
@@ -435,15 +435,15 @@
 </g>
 <g fill="#2C2C2C" font-family="Montserrat, 'Open Sans', sans-serif" font-size="13" text-anchor="middle">
 <text x="-56" y="305">Asc<tspan font-size="9" baseline-shift="5">26</tspan></text>
+<text x="656" y="305">Dsc<tspan font-size="9" baseline-shift="5">26</tspan></text>
+<text x="300" y="-51">MC<tspan font-size="9" baseline-shift="5">28</tspan></text>
+<text x="300" y="661">IC<tspan font-size="9" baseline-shift="5">28</tspan></text>
 <text x="138.38" y="622.2">II<tspan font-size="9" baseline-shift="5">29</tspan></text>
 <text x="250.45" y="657.54">III<tspan font-size="9" baseline-shift="5">23</tspan></text>
-<text x="300" y="661">IC<tspan font-size="9" baseline-shift="5">28</tspan></text>
 <text x="349.55" y="657.54">V<tspan font-size="9" baseline-shift="5">2</tspan></text>
 <text x="398.13" y="647.21">VI<tspan font-size="9" baseline-shift="5">7</tspan></text>
-<text x="656" y="305">Dsc<tspan font-size="9" baseline-shift="5">26</tspan></text>
 <text x="461.62" y="-12.2">VIII<tspan font-size="9" baseline-shift="5">29</tspan></text>
 <text x="349.55" y="-47.54">IX<tspan font-size="9" baseline-shift="5">23</tspan></text>
-<text x="300" y="-51">MC<tspan font-size="9" baseline-shift="5">28</tspan></text>
 <text x="250.45" y="-47.54">XI<tspan font-size="9" baseline-shift="5">2</tspan></text>
 <text x="201.87" y="-37.21">XII<tspan font-size="9" baseline-shift="5">7</tspan></text>
 </g>

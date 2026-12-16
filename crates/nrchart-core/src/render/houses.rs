@@ -25,16 +25,16 @@ pub(super) fn write_houses(svg: &mut String, houses: &HouseLayout, theme: &Style
         match item.marker {
             Some(AxisMarker::Arrow {
                 tip: (x, y),
-                edge: (dx, dy),
-                height,
+                base: ((x1, y1), (x2, y2)),
             }) => writeln!(
                 svg,
-                r#"<path d="M {} {} l {} {} v {} Z" stroke="none" fill="{color}"/>"#,
+                r#"<path d="M {} {} L {} {} L {} {} Z" stroke="none" fill="{color}"/>"#,
                 Number(x),
                 Number(y),
-                Number(dx),
-                Number(dy),
-                Number(height)
+                Number(x1),
+                Number(y1),
+                Number(x2),
+                Number(y2)
             )?,
             Some(AxisMarker::Circle {
                 center: (x, y),
