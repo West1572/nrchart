@@ -1,0 +1,19 @@
+chart "Inclusive orbs across Aries"
+  Sun 358
+  Moon 8
+  Mercury 25
+  Venus 335
+  Mars 78
+  Jupiter 98
+  Saturn 145
+  Uranus 151
+
+aspects A
+  Sun -CNJ- Moon
+  Sun -SSX- Mercury
+  Venus -30- Moon
+  Sun -SQR- Mars
+  Sun -90- Jupiter
+  Sun -QNX- Saturn
+  Sun -150- Uranus
+end

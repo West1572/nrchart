@@ -1,0 +1,5 @@
+%% Before the header
+
+chart "A title with %% inside" %% After the title
+  %% Before a placement
+  Moon 4 Pisces %% After the sign

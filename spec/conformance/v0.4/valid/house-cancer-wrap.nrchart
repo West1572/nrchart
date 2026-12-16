@@ -1,0 +1,16 @@
+settings
+  orient asc
+end
+chart "cancer-wrap"
+  H1 117
+  H2 147
+  H3 177
+  H4 207
+  H5 237
+  H6 267
+  H7 297
+  H8 327
+  H9 359.999999999
+  H10 1
+  H11 57
+  H12 87

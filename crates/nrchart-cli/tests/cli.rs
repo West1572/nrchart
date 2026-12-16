@@ -133,7 +133,7 @@ fn invalid_source_reports_each_diagnostic_without_svg() {
     let temp = TempDir::new();
     let input = temp.0.join("invalid chart.nrchart");
     let svg = temp.0.join("chart.svg");
-    fs::write(&input, "natal\n  Sunn 23:15 Leo\n  Mooon 4:02 Pisces").unwrap();
+    fs::write(&input, "chart\n  Sunn 23:15 Leo\n  Mooon 4:02 Pisces").unwrap();
     let expected = format!(
         "{0}:2:3: error: unknown body 'Sunn'\n{0}:3:3: error: unknown body 'Mooon'\n",
         input.display()

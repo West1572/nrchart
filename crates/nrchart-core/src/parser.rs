@@ -1,108 +1,306 @@
-//! v0.2 diagnostics, with sample tokens and line numbers:
-//!
-//! - expected header 'natal', misplaced header 'natal', unterminated title
-//! - unexpected 'extra' after header / title / placement / aspect
-//! - unknown body 'Earth', duplicate body 'SUN' (first defined on line 2)
-//! - expected position, invalid position '1e2', longitude 360 is out of range [0, 360)
-//! - expected sign, unknown sign 'Leon'
-//! - invalid degree 'x', invalid minute 'x', invalid second 'x'
-//! - degree 30 is out of range 0..=29; omit the sign for an absolute longitude
-//! - minute 60 is out of range 0..=59,
-//!   second 60 is out of range 0..=59 (fractional ranges use [0, 30) or [0, 60))
-//! - degree and minute marks are not supported; write 23:15 instead
-//! - only the last component may have a fraction
-//! - malformed aspect '-SQR'; write it as -SQR- or -90-
-//! - expected body, unknown aspect '-XYZ-', unknown aspect angle 45
-//! - aspect refers to 'MAR', which is not placed
-//! - aspect of 'SUN' with itself
-//! - duplicate aspect 'SUN'–'MAR' (first defined on line 2)
-
+mod aspects;
 mod houses;
+mod policy;
 
 use crate::exact::Angle;
+use crate::{
+    Aspect, AspectKind, Body, BodyRef, Chart, Diagnostic, Filter, Layer, Longitude, Mode,
+    Orientation, Placement, Point, Settings, Sign, Wheel,
+};
+use std::collections::BTreeMap;
 
 type Bodies = [Option<(usize, Angle)>; Body::ALL.len()];
+type Keys = BTreeMap<String, usize>;
 
-use crate::{
-    Aspect, AspectKind, Body, BodyRef, Chart, Diagnostic, Longitude, Placement, Sign, Wheel,
-};
+#[derive(Default)]
+struct Collector {
+    wheel: Wheel,
+    bodies: Bodies,
+    houses: houses::Declarations,
+    keys: Keys,
+    /// An ASC or H1 line was written, even if it had errors.
+    asc_declared: bool,
+}
 
-/// Parses an NRChart v0.2 source, collecting diagnostics in source order.
+#[derive(Clone, Copy, PartialEq)]
+enum Block {
+    Start,
+    Settings,
+    Short,
+    Named,
+    Closed,
+    Aspects,
+    Done,
+}
+
+/// Parses an NRChart v0.4 document and reports diagnostics in source order.
 pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-    let mut chart = Chart {
-        wheels: vec![Wheel::default()],
-        ..Chart::default()
-    };
-    let mut houses = houses::Declarations::default();
-    let mut pending = Vec::new();
     let mut diagnostics = Vec::new();
-    let mut first_meaningful_line = true;
-    let mut bodies: Bodies = Default::default();
-
-    for (index, line) in source.lines().enumerate() {
+    let mut chart = Chart::default();
+    let mut collector = Collector::default();
+    collector.wheel.name = "A".into();
+    let mut global = Keys::new();
+    let mut local = Keys::new();
+    let mut layer = Layer::default();
+    let mut pending = Vec::new();
+    let mut orient = None;
+    let mut layer_line = None;
+    let mut block = Block::Start;
+    let mut opening = None;
+    let mut settings_seen = false;
+    let mut chart_seen = false;
+    for (i, source) in source.lines().enumerate() {
         let mut line = Line {
-            number: index + 1,
-            source: line,
-            rest: line,
+            number: i + 1,
+            source,
+            rest: source,
             diagnostics: &mut diagnostics,
         };
         let Some(first) = line.next_token() else {
             continue;
         };
-        let is_header = first.text.eq_ignore_ascii_case("natal");
-        if first_meaningful_line {
-            first_meaningful_line = false;
-            if is_header {
-                chart.title = line.title();
-                continue;
+        let key = first.text.to_ascii_lowercase();
+        if matches!(key.as_str(), "settings" | "chart" | "natal" | "aspects") {
+            if let Some(error) = opening.take() {
+                line.diagnostics.push(error);
             }
-            line.error(1, "expected header 'natal'");
-        } else if is_header {
-            line.error(first.column, "misplaced header 'natal'");
+            if key == "aspects" && !chart_seen {
+                line.error(first.column, "expected 'chart'");
+                chart_seen = true;
+            }
+            match key.as_str() {
+                "settings" => {
+                    if settings_seen || chart_seen {
+                        line.error(
+                            first.column,
+                            "settings must appear once at most, before the chart",
+                        );
+                    }
+                    settings_seen = true;
+                    block = Block::Settings;
+                    line.finish("settings");
+                }
+                "chart" | "natal" => {
+                    if key == "natal" {
+                        line.error(
+                            first.column,
+                            format!(
+                                "'{}' is no longer supported; write 'chart' instead",
+                                first.text
+                            ),
+                        );
+                    }
+                    if chart_seen {
+                        line.error(first.column, "only one chart is allowed in v0.4");
+                    }
+                    chart_seen = true;
+                    collector.wheel.title = line.quoted("title");
+                    block = Block::Short;
+                    if let Some(t) = line.next_token() {
+                        if t.text.eq_ignore_ascii_case("as") {
+                            block = Block::Named;
+                            if let Some(id) = line.id(t) {
+                                collector.wheel.name = id.text.to_ascii_uppercase();
+                            }
+                            line.finish("header");
+                        } else {
+                            line.trailing(
+                                t,
+                                if collector.wheel.title.is_some() {
+                                    "title"
+                                } else {
+                                    "header"
+                                },
+                            );
+                        }
+                    }
+                }
+                _ => {
+                    if let Some(n) = layer_line {
+                        line.error(
+                            first.column,
+                            format!(
+                                "duplicate aspect layer for '{}' (first defined on line {n})",
+                                collector.wheel.name
+                            ),
+                        );
+                    }
+                    layer_line.get_or_insert(line.number);
+                    if let Some(id) = line.id(first) {
+                        line.check_name(id, &collector.wheel.name);
+                    }
+                    line.finish("aspects");
+                    block = Block::Aspects;
+                }
+            }
+            if block != Block::Short {
+                opening = Some(Diagnostic::new(
+                    line.number,
+                    first.column,
+                    format!("expected 'end' for '{key}'"),
+                ));
+            }
             continue;
         }
-        if houses.parse_line(&mut line, first) {
+        if key == "end" {
+            block = match block {
+                Block::Settings => Block::Start,
+                Block::Named => Block::Closed,
+                Block::Aspects => Block::Done,
+                _ => {
+                    line.error(first.column, "unexpected 'end'");
+                    block
+                }
+            };
+            opening = None;
+            line.finish("end");
             continue;
         }
-        let second = line.next_token();
-        if let Some(operator) = second.filter(|t| {
-            t.text.chars().count() >= 3 && t.text.starts_with('-') && t.text.ends_with('-')
-        }) {
-            pending.push((line.number, line.source, line.rest, first, operator));
-        } else if let Some(operator) = second.filter(|t| malformed_operator(t.text, line.rest)) {
-            line.error(
-                operator.column,
-                format!(
-                    "malformed aspect '{}'; write it as -SQR- or -90-",
-                    operator.text
-                ),
-            );
-        } else if let Some(placement) = line.placement(first, second, &mut bodies) {
-            chart.wheels[0].placements.push(placement);
+        match block {
+            Block::Settings => line.setting(first, &mut chart.settings, &mut global, &mut orient),
+            Block::Aspects => match key.as_str() {
+                "mode" | "kinds" | "orb" => line.policy(first, &mut layer, &mut local),
+                _ => {
+                    if let Some(a) = line.aspect(first) {
+                        pending.push(a)
+                    }
+                }
+            },
+            Block::Start | Block::Short | Block::Named => {
+                if block == Block::Start {
+                    line.error(first.column, "expected 'chart'");
+                    chart_seen = true;
+                    block = Block::Short;
+                }
+                collector.item(&mut line, first, &key);
+            }
+            _ => line.error(first.column, format!("unexpected '{}'", first.text)),
         }
     }
-
-    chart.wheels[0].houses = houses.finish(&mut diagnostics);
-    if first_meaningful_line {
-        diagnostics.push(Diagnostic::new(1, 1, "expected header 'natal'"));
+    if let Some(error) = opening {
+        diagnostics.push(error);
     }
-    for (number, source, rest, first, operator) in pending {
-        let mut line = Line {
-            number,
-            source,
-            rest,
-            diagnostics: &mut diagnostics,
-        };
-        if let Some(aspect) = line.aspect(first, operator, &bodies, &chart) {
-            chart.aspects.push(aspect);
+    if !chart_seen {
+        let mut lines = source.split('\n');
+        let last = lines.next_back().unwrap();
+        diagnostics.push(Diagnostic::new(
+            lines.count() + 1,
+            last.chars().count() + 1,
+            "expected 'chart'",
+        ));
+    }
+    let asc_declared = collector.asc_declared;
+    let wheel = collector.finish(&mut diagnostics);
+    if let Some((number, asc, id)) = orient {
+        if let Some(id) = id.filter(|t| !t.text.eq_ignore_ascii_case(&wheel.name)) {
+            diagnostics.push(Diagnostic::new(
+                number,
+                id.column,
+                format!("unknown chart '{}'", id.text),
+            ));
+        } else if wheel.asc.is_none() && !asc_declared {
+            diagnostics.push(Diagnostic::new(
+                number,
+                asc.column,
+                format!("orient asc requires ASC or H1 in chart '{}'", wheel.name),
+            ));
         }
+    }
+    chart.title = chart.settings.title.clone().or_else(|| wheel.title.clone());
+    chart.wheels.push(wheel);
+    if layer_line.is_some() {
+        aspects::resolve(pending, &mut layer, &mut chart, &mut diagnostics);
+        chart.layers.push(layer);
     }
     if diagnostics.is_empty() {
         Ok(chart)
     } else {
-        diagnostics.sort_by_key(|error| (error.line, error.column));
+        diagnostics.sort_by_key(|e| (e.line, e.column));
         Err(diagnostics)
+    }
+}
+
+impl Collector {
+    fn item<'a>(&mut self, line: &mut Line<'a, '_>, first: Token<'a>, key: &str) {
+        let before = line.diagnostics.len();
+        if matches!(key, "asc" | "h1") {
+            self.asc_declared = true;
+        }
+        line.skip_spaces();
+        let rest = line.rest;
+        let second = line.next_token().filter(|_| key != "house-system");
+        if let Some(op) = second.filter(|t| malformed_operator(t.text, line.rest)) {
+            if op.text.starts_with('-') && op.text.ends_with('-') && op.text.len() > 2 {
+                line.error(
+                    op.column,
+                    format!("move this aspect into 'aspects {} … end'", self.wheel.name),
+                );
+            } else {
+                line.malformed(op);
+            }
+            return;
+        }
+        line.rest = rest;
+        if self.houses.parse_line(line, first) {
+            return;
+        }
+        if matches!(key, "asc" | "mc") {
+            let name = key.to_ascii_uppercase();
+            line.unique(first, &name, "angle", &mut self.keys);
+            let pos = line.next_token();
+            if let Some(((longitude, exact), r)) = line.position(first, pos) {
+                if let Some(r) = r {
+                    line.error(r.column, format!("{name} cannot be retrograde"));
+                }
+                if line.diagnostics.len() == before {
+                    let point = Some(Point {
+                        longitude,
+                        exact,
+                        derived: false,
+                    });
+                    if key == "asc" {
+                        self.wheel.asc = point;
+                    } else {
+                        self.wheel.mc = point;
+                    }
+                }
+            }
+        } else if key == "house-system" {
+            line.unique(first, key, "setting", &mut self.keys);
+            self.wheel.labels.house_system = line.required_text(first);
+        } else if key == "node"
+            || (key == "lilith"
+                && !rest.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '.'))
+        {
+            line.unique(first, key, "setting", &mut self.keys);
+            let value = line.argument(first);
+            let v = value.text.to_ascii_lowercase();
+            if key == "node" {
+                if matches!(v.as_str(), "true" | "mean") {
+                    self.wheel.labels.node = Some(v);
+                } else {
+                    line.error(value.column, "expected 'mean' or 'true'");
+                }
+            } else if matches!(v.as_str(), "mean" | "osculating") {
+                self.wheel.labels.lilith = Some(v);
+            } else {
+                line.error(value.column, "expected 'mean' or 'osculating'");
+            }
+            line.finish(key);
+        } else {
+            let pos = line.next_token();
+            let id = self.wheel.placements.len();
+            if let Some(p) = line.placement(first, pos, &mut self.bodies, id) {
+                self.wheel.placements.push(p);
+            }
+        }
+    }
+
+    fn finish(mut self, errors: &mut Vec<Diagnostic>) -> Wheel {
+        self.wheel.positions = self.bodies.map(|v| v.map(|(_, a)| a));
+        self.houses.finish(&mut self.wheel, errors);
+        self.wheel
     }
 }
 
@@ -169,152 +367,12 @@ impl<'a> Line<'a, '_> {
         );
     }
 
-    fn title(&mut self) -> Option<String> {
-        self.skip_spaces();
-        let Some(quoted) = self.rest.strip_prefix('"') else {
-            if let Some(token) = self.next_token() {
-                self.trailing(token, "header");
-            }
-            return None;
-        };
-        let Some((title, rest)) = quoted.split_once('"') else {
-            self.error(self.column(), "unterminated title");
-            return None;
-        };
-        self.rest = rest;
-        if let Some(token) = self.next_token() {
-            self.trailing(token, "title");
-        }
-        Some(title.to_owned())
-    }
-
-    fn endpoint(&mut self, token: Token<'_>, bodies: &Bodies) -> Option<BodyRef> {
-        let Some(body) = Body::from_name(token.text) else {
-            self.error(token.column, format!("unknown body '{}'", token.text));
-            return None;
-        };
-        if bodies[body as usize].is_none() {
-            self.error(
-                token.column,
-                format!("aspect refers to '{}', which is not placed", token.text),
-            );
-        }
-        Some(BodyRef { wheel: 0, body })
-    }
-
-    fn aspect(
-        &mut self,
-        first: Token<'_>,
-        operator: Token<'_>,
-        bodies: &Bodies,
-        chart: &Chart,
-    ) -> Option<Aspect> {
-        let errors_before = self.diagnostics.len();
-        let last = self.next_token();
-        if let Some(extra) = self.next_token() {
-            self.trailing(extra, "aspect");
-        }
-        let from = self.endpoint(first, bodies);
-        let value = &operator.text[1..operator.text.len() - 1];
-        let kind = if ascii_digits(value) {
-            let kind = value
-                .parse()
-                .ok()
-                .filter(|_| value == "0" || !value.starts_with('0'))
-                .and_then(AspectKind::from_angle);
-            if kind.is_none() {
-                self.error(operator.column, format!("unknown aspect angle {value}"));
-            }
-            kind
-        } else {
-            let kind = AspectKind::from_code(value);
-            if kind.is_none() {
-                self.error(
-                    operator.column,
-                    format!("unknown aspect '{}'", operator.text),
-                );
-            }
-            kind
-        };
-        let Some(last) = last else {
-            self.error(operator.end_column(), "expected body");
-            return None;
-        };
-        let to = self.endpoint(last, bodies)?;
-        let from = from?;
-        if from == to {
-            self.error(
-                last.column,
-                format!("aspect of '{}' with itself", first.text),
-            );
-            return None;
-        }
-        // Only valid declarations participate in unordered pair uniqueness.
-        if self.diagnostics.len() != errors_before {
-            return None;
-        }
-        if let Some(previous) = chart
-            .aspects
-            .iter()
-            .find(|a| (a.from == from && a.to == to) || (a.from == to && a.to == from))
-        {
-            self.error(
-                first.column,
-                format!(
-                    "duplicate aspect '{}'–'{}' (first defined on line {})",
-                    first.text, last.text, previous.line
-                ),
-            );
-            return None;
-        }
-        let kind = kind?;
-        // A missing header can already have produced an error on this line.
-        if !self
-            .diagnostics
-            .iter()
-            .any(|error| error.line == self.number)
-        {
-            let exact = |reference: BodyRef| &bodies[reference.body as usize].as_ref().unwrap().1;
-            if !exact(from).within_orb(exact(to), kind.angle(), kind.orb() as u16) {
-                let longitude = |reference: BodyRef| {
-                    chart.wheels[reference.wheel]
-                        .placements
-                        .iter()
-                        .find(|p| p.body == reference.body)
-                        .expect("resolved aspect endpoint")
-                        .longitude
-                        .degrees()
-                };
-                let d = (longitude(from) - longitude(to)).abs();
-                let separation = d.min(360.0 - d);
-                let degrees = format!("{separation:.2}");
-                self.error(
-                    operator.column,
-                    format!(
-                        "aspect '{}' {} '{}' is {}° apart; expected {}° ± {}°",
-                        first.text,
-                        operator.text,
-                        last.text,
-                        degrees.trim_end_matches('0').trim_end_matches('.'),
-                        kind.angle(),
-                        kind.orb()
-                    ),
-                );
-            }
-        }
-        Some(Aspect {
-            from,
-            to,
-            kind,
-            line: self.number,
-        })
-    }
-
     fn placement(
         &mut self,
         first: Token<'a>,
         position: Option<Token<'a>>,
         bodies: &mut Bodies,
+        id: usize,
     ) -> Option<Placement> {
         let before = self.diagnostics.len();
         let body = Body::from_name(first.text);
@@ -339,6 +397,7 @@ impl<'a> Line<'a, '_> {
         let body = body?;
         bodies[body as usize] = Some((self.number, exact));
         Some(Placement {
+            id,
             body,
             longitude,
             retrograde: retrograde.is_some(),
@@ -587,26 +646,12 @@ mod tests {
 
     #[test]
     fn parses_empty_chart() {
-        assert_eq!(
-            parse("natal"),
-            Ok(Chart {
-                wheels: vec![Wheel::default()],
-                ..Chart::default()
-            })
-        );
-        assert_eq!(
-            parse("natal \"\""),
-            Ok(Chart {
-                title: Some(String::new()),
-                wheels: vec![Wheel::default()],
-                ..Chart::default()
-            })
-        );
+        assert_eq!(parse("chart").unwrap().wheels[0].name, "A");
+        assert_eq!(parse("chart \"\"").unwrap().title.as_deref(), Some(""));
     }
-
     #[test]
     fn preserves_title_and_handles_lexical_rules() {
-        let chart = parse("\u{feff}%% before\r\n\tNaTaL\t\" é %%  title \t\"%% after\r\n\tpLuTo\t23:15\tLEO\tr%% placement\r\nsun 143 R\r\n").unwrap();
+        let chart = parse("\u{feff}%% before\r\n\tChArT\t\" é %%  title \t\"%% after\r\n\tpLuTo\t23:15\tLEO\tr%% placement\r\nsun 143 R\r\n").unwrap();
         assert_eq!(chart.title.as_deref(), Some(" é %%  title \t"));
         assert_eq!(chart.wheels[0].placements[0].body, Body::Pluto);
         assert_eq!(chart.wheels[0].placements[0].longitude.degrees(), 143.25);
@@ -635,10 +680,10 @@ mod tests {
             ("000143", 143.0),
             ("40.39563895600193", 40.39563895600193),
         ] {
-            let chart = parse(&format!("natal\nSun {position}")).unwrap();
+            let chart = parse(&format!("chart\nSun {position}")).unwrap();
             assert!((chart.wheels[0].placements[0].longitude.degrees() - expected).abs() < 1e-12);
         }
-        let chart = parse("natal\nSun 359.999999999999999999999999\nMoon 0").unwrap();
+        let chart = parse("chart\nSun 359.999999999999999999999999\nMoon 0").unwrap();
         assert_eq!(
             chart.wheels[0].placements[0].longitude.degrees(),
             360.0_f64.next_down()
@@ -648,43 +693,40 @@ mod tests {
 
     #[test]
     fn reports_header_errors() {
-        assert_errors("", &[(1, 1, "expected header 'natal'")]);
-        assert_errors(" \r\n\t%% comment\n", &[(1, 1, "expected header 'natal'")]);
+        assert_errors("", &[(1, 1, "expected 'chart'")]);
+        assert_errors(" \r\n\t%% comment\n", &[(3, 1, "expected 'chart'")]);
+        assert_errors("%% comment\n  Sun 143", &[(2, 3, "expected 'chart'")]);
         assert_errors(
-            "%% comment\n  Sun 143",
-            &[(2, 1, "expected header 'natal'")],
+            "chart\n\tCHART \"duplicate\"",
+            &[(2, 2, "only one chart is allowed in v0.4")],
         );
+        assert_errors("chart\t\"é %% still title", &[(1, 7, "unterminated title")]);
         assert_errors(
-            "natal\n\tNATAL \"duplicate\"",
-            &[(2, 2, "misplaced header 'natal'")],
-        );
-        assert_errors("natal\t\"é %% still title", &[(1, 7, "unterminated title")]);
-        assert_errors(
-            "natal \"é\" extra",
+            "chart \"é\" extra",
             &[(1, 11, "unexpected 'extra' after title")],
         );
-        assert_errors("natal extra", &[(1, 7, "unexpected 'extra' after header")]);
+        assert_errors("chart extra", &[(1, 7, "unexpected 'extra' after header")]);
     }
 
     #[test]
     fn reports_unknown_and_duplicate_bodies() {
-        assert_errors("natal\n  Sunn 34", &[(2, 3, "unknown body 'Sunn'")]);
+        assert_errors("chart\n  Sunn 34", &[(2, 3, "unknown body 'Sunn'")]);
         assert_errors(
-            "natal\nSun 34\n\tsUN 45",
+            "chart\nSun 34\n\tsUN 45",
             &[(3, 2, "duplicate body 'sUN' (first defined on line 2)")],
         );
     }
 
     #[test]
     fn reports_missing_and_unknown_placement_parts() {
-        assert_errors("natal\nSun\t", &[(2, 4, "expected position")]);
-        assert_errors("natal\nSun %% note", &[(2, 4, "expected position")]);
-        assert_errors("natal\nSun 23:0 ", &[(2, 9, "expected sign")]);
-        assert_errors("natal\nSun 23:15 %% note", &[(2, 10, "expected sign")]);
-        assert_errors("natal\nSun 23:0 R", &[(2, 10, "expected sign")]);
-        assert_errors("natal\nSun 23:15 Leon", &[(2, 11, "unknown sign 'Leon'")]);
+        assert_errors("chart\nSun\t", &[(2, 4, "expected position")]);
+        assert_errors("chart\nSun %% note", &[(2, 4, "expected position")]);
+        assert_errors("chart\nSun 23:0 ", &[(2, 9, "expected sign")]);
+        assert_errors("chart\nSun 23:15 %% note", &[(2, 10, "expected sign")]);
+        assert_errors("chart\nSun 23:0 R", &[(2, 10, "expected sign")]);
+        assert_errors("chart\nSun 23:15 Leon", &[(2, 11, "unknown sign 'Leon'")]);
         assert_errors(
-            "natal\nSun 143 Leo",
+            "chart\nSun 143 Leo",
             &[(
                 2,
                 5,
@@ -692,7 +734,7 @@ mod tests {
             )],
         );
         assert_errors(
-            "natal\n\tSun 23:15 Leo r foo bar",
+            "chart\n\tSun 23:15 Leo r foo bar",
             &[(2, 18, "unexpected 'foo' after placement")],
         );
     }
@@ -700,7 +742,7 @@ mod tests {
     #[test]
     fn numbers_with_signs_are_in_sign_degrees() {
         assert_errors(
-            "natal\nJUP 30 Tau\nVEN 40.3 TAU",
+            "chart\nJUP 30 Tau\nVEN 40.3 TAU",
             &[
                 (
                     2,
@@ -714,25 +756,25 @@ mod tests {
                 ),
             ],
         );
-        assert!(parse("natal\nJUP 30\nVEN 40.3").is_ok());
+        assert!(parse("chart\nJUP 30\nVEN 40.3").is_ok());
     }
 
     #[test]
     fn reports_out_of_range_parts() {
         assert_errors(
-            "natal\nSun 30:75 Leo",
+            "chart\nSun 30:75 Leo",
             &[(2, 5, "degree 30 is out of range 0..=29")],
         );
         assert_errors(
-            "natal\nSun 23:75 Leo",
+            "chart\nSun 23:75 Leo",
             &[(2, 8, "minute 75 is out of range 0..=59")],
         );
         assert_errors(
-            "natal\nSun 360",
+            "chart\nSun 360",
             &[(2, 5, "longitude 360 is out of range [0, 360)")],
         );
         assert_errors(
-            "natal\nSun 0360.0",
+            "chart\nSun 0360.0",
             &[(2, 5, "longitude 0360.0 is out of range [0, 360)")],
         );
     }
@@ -743,7 +785,7 @@ mod tests {
             "+143", "-143", ".25", "143.", "14e1", "143.2.5", "１２", "NaN",
         ] {
             let message = format!("invalid position '{position}'");
-            assert_errors(&format!("natal\nSun {position}"), &[(2, 5, &message)]);
+            assert_errors(&format!("chart\nSun {position}"), &[(2, 5, &message)]);
         }
         for (position, column, message) in [
             (":15", 5, "invalid degree ''"),
@@ -758,7 +800,7 @@ mod tests {
             ("1:2:60.1", 9, "second 60.1 is out of range [0, 60)"),
         ] {
             assert_errors(
-                &format!("natal\nSun {position} Leo"),
+                &format!("chart\nSun {position} Leo"),
                 &[(2, column, message)],
             );
         }
@@ -767,7 +809,7 @@ mod tests {
     #[test]
     fn collects_independent_line_errors_in_order() {
         assert_errors(
-            "natal\nSunn 34\nMoon 23:75 Leo\nMercury 360",
+            "chart\nSunn 34\nMoon 23:75 Leo\nMercury 360",
             &[
                 (2, 1, "unknown body 'Sunn'"),
                 (3, 9, "minute 75 is out of range 0..=59"),
@@ -781,7 +823,7 @@ mod tests {
         assert_errors(
             "\tSunn 30:75 Leon r foo\nMoon 0",
             &[
-                (1, 1, "expected header 'natal'"),
+                (1, 2, "expected 'chart'"),
                 (1, 2, "unknown body 'Sunn'"),
                 (1, 7, "degree 30 is out of range 0..=29"),
                 (1, 13, "unknown sign 'Leon'"),
@@ -802,7 +844,7 @@ mod tests {
             ("10:59.999999 Leo", 59),
             ("359.999999999", 59),
         ] {
-            let chart = parse(&format!("natal\nSUN {text}")).unwrap();
+            let chart = parse(&format!("chart\nSUN {text}")).unwrap();
             assert_eq!(
                 chart.wheels[0].placements[0].longitude.minute(),
                 expected,
@@ -816,17 +858,17 @@ mod tests {
         for op in ["-SQR", "SQR-", "- CNJ -", "-90", "90-"] {
             let token = op.split_whitespace().next().unwrap();
             assert_errors(
-                &format!("natal\nSUN 0\nLUN 90\nSUN {op} LUN"),
+                &format!("chart\nSUN 0\nLUN 90\nSUN {op} LUN"),
                 &[(
                     4,
                     5,
-                    &format!("malformed aspect '{token}'; write it as -SQR- or -90-"),
+                    &format!("malformed aspect '{token}'; write it as -90-"),
                 )],
             );
         }
-        assert_errors("natal\nSUN -5 Leo\nSUN 0", &[(2, 5, "invalid degree '-5'")]);
+        assert_errors("chart\nSUN -5 Leo\nSUN 0", &[(2, 5, "invalid degree '-5'")]);
         assert_errors(
-            "natal\nSUN 0 Leo R extra\nSUN 0",
+            "chart\nSUN 0 Leo R extra\nSUN 0",
             &[(2, 13, "unexpected 'extra' after placement")],
         );
     }
@@ -834,7 +876,7 @@ mod tests {
     #[test]
     fn recovers_after_removed_marks() {
         assert_errors(
-            "natal\nSUN 23°15' Leon R extra",
+            "chart\nSUN 23°15' Leon R extra",
             &[
                 (
                     2,
@@ -859,7 +901,7 @@ mod tests {
             ("x°", "D:M"),
         ] {
             assert_errors(
-                &format!("natal\n  LUN {position} Leo"),
+                &format!("chart\n  LUN {position} Leo"),
                 &[(
                     2,
                     7,
@@ -869,193 +911,6 @@ mod tests {
                 )],
             );
         }
-        assert_errors("natal\nSUN 23:15", &[(2, 10, "expected sign")]);
-    }
-
-    #[test]
-    fn resolves_mixed_references_in_source_order() {
-        let chart = parse("natal\r\nNorthNode -sQr- LUN %% forward\r\nNOD 0 R\r\nMoon 90\r\nSouthNode 2 r\r\nLIL 62 R\r\nLilith -60- SND").unwrap();
-        assert_eq!(chart.wheels.len(), 1);
-        assert_eq!(chart.wheels[0].placements.len(), 4);
-        assert!(chart.wheels[0]
-            .placements
-            .iter()
-            .filter(|p| p.body != Body::Moon)
-            .all(|p| p.retrograde));
-        assert_eq!(
-            chart.aspects,
-            [
-                Aspect {
-                    from: BodyRef {
-                        wheel: 0,
-                        body: Body::NorthNode
-                    },
-                    to: BodyRef {
-                        wheel: 0,
-                        body: Body::Moon
-                    },
-                    kind: AspectKind::Square,
-                    line: 2
-                },
-                Aspect {
-                    from: BodyRef {
-                        wheel: 0,
-                        body: Body::Lilith
-                    },
-                    to: BodyRef {
-                        wheel: 0,
-                        body: Body::SouthNode
-                    },
-                    kind: AspectKind::Sextile,
-                    line: 7
-                },
-            ]
-        );
-        assert_eq!(parse("natal\nNOD 1").unwrap().wheels[0].placements.len(), 1);
-        for kind in AspectKind::ALL {
-            for op in [kind.code().to_owned(), kind.angle().to_string()] {
-                assert_eq!(
-                    parse(&format!(
-                        "natal\nSUN 0\nMAR {}\nSUN -{op}- MAR",
-                        kind.angle()
-                    ))
-                    .unwrap()
-                    .aspects[0]
-                        .kind,
-                    kind
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn checks_inclusive_orbs_for_every_kind() {
-        for kind in AspectKind::ALL {
-            let orb = match kind {
-                AspectKind::SemiSextile | AspectKind::Quincunx => 3.0,
-                _ => 10.0,
-            };
-            for direction in [-1.0, 1.0] {
-                let boundary = f64::from(kind.angle()) + direction * orb;
-                if !(0.0..=180.0).contains(&boundary) {
-                    continue;
-                }
-                let chart = |distance| {
-                    parse(&format!(
-                        "natal\nSUN 0\nMAR {distance}\nSUN -{}- MAR",
-                        kind.code()
-                    ))
-                };
-                chart(boundary).unwrap();
-                let errors = chart(boundary + direction * 0.001).unwrap_err();
-                assert_eq!((errors[0].line, errors[0].column), (4, 5));
-            }
-        }
-        parse("natal\nSUN -30- MAR\nSUN 358\nMAR 31").unwrap();
-        parse("natal\nSUN 5\nMAR 355\nSUN -CNJ- MAR").unwrap();
-    }
-
-    #[test]
-    fn accepts_fractional_positions_at_the_inclusive_orb_limit() {
-        parse("natal\nSUN 0:01 Leo\nMAR 10:01 Sco\nSUN -SQR- MAR").unwrap();
-        parse("natal\nSUN 31.4\nMAR 64.4\nSUN -SSX- MAR").unwrap();
-        assert_errors(
-            "natal\nSUN 31.4\nMAR 64.401\nSUN -SSX- MAR",
-            &[(
-                4,
-                5,
-                "aspect 'SUN' -SSX- 'MAR' is 33° apart; expected 30° ± 3°",
-            )],
-        );
-    }
-
-    #[test]
-    fn reports_orb_errors_at_the_operator() {
-        assert_errors(
-            "natal\nSUN 0\nMAR 37.5\nSUN -SQR- MAR",
-            &[(
-                4,
-                5,
-                "aspect 'SUN' -SQR- 'MAR' is 37.5° apart; expected 90° ± 10°",
-            )],
-        );
-        assert_errors(
-            "natal\nSUN 0\nMAR 180\nSUN -CNJ- MAR",
-            &[(
-                4,
-                5,
-                "aspect 'SUN' -CNJ- 'MAR' is 180° apart; expected 0° ± 10°",
-            )],
-        );
-        assert_errors(
-            "natal\n  Sun -150- mArS\nSUN 358\nMAR 31.126",
-            &[(
-                2,
-                7,
-                "aspect 'Sun' -150- 'mArS' is 33.13° apart; expected 150° ± 3°",
-            )],
-        );
-        assert_errors(
-            "SUN -SQR- MAR\nSUN 0\nMAR 1",
-            &[(1, 1, "expected header 'natal'")],
-        );
-    }
-
-    #[test]
-    fn invalid_aspects_do_not_participate_in_duplicate_checks() {
-        let source =
-            "natal\nSUN -SQR- MAR\nSUN -XYZ- MAR\nSUN -45- MAR\nSUN -sqr- MAR extra\nSUN 1\nMAR 91";
-        assert_errors(
-            source,
-            &[
-                (3, 5, "unknown aspect '-XYZ-'"),
-                (4, 5, "unknown aspect angle 45"),
-                (5, 15, "unexpected 'extra' after aspect"),
-            ],
-        );
-        let source = "natal\nSUN 1\nMAR 61\nSUN -90- MAR extra\nMAR -60- SUN\nSUN -0- LUN\nLUN -0- SUN\nSUN -0- SUN\nSUN -0- SUN";
-        assert_errors(
-            source,
-            &[
-                (4, 14, "unexpected 'extra' after aspect"),
-                (6, 9, "aspect refers to 'LUN', which is not placed"),
-                (7, 1, "aspect refers to 'LUN', which is not placed"),
-                (8, 9, "aspect of 'SUN' with itself"),
-                (9, 9, "aspect of 'SUN' with itself"),
-            ],
-        );
-    }
-
-    #[test]
-    fn reports_aspect_errors_in_source_order() {
-        assert_errors(
-            "natal\nSUN 1\nMAR 2\nSUN -090- MAR",
-            &[(4, 5, "unknown aspect angle 090")],
-        );
-        let source = "natal\n  SUN -XYZ- MAR\nSUN -45- Moon\nSUN 1\nMoon 91\nSUN -0- SUN\nLUN -90- SUN\n SUN -TRI- Moon\nSUN -60-\nSUN -90- LUN extra";
-        assert_errors(
-            source,
-            &[
-                (2, 7, "unknown aspect '-XYZ-'"),
-                (2, 13, "aspect refers to 'MAR', which is not placed"),
-                (3, 5, "unknown aspect angle 45"),
-                (6, 9, "aspect of 'SUN' with itself"),
-                (
-                    8,
-                    2,
-                    "duplicate aspect 'SUN'–'Moon' (first defined on line 7)",
-                ),
-                (9, 9, "expected body"),
-                (10, 14, "unexpected 'extra' after aspect"),
-            ],
-        );
-        assert_errors(
-            "natal\nnatal.SUN 1\nMAR -0- natal.LUN",
-            &[
-                (2, 1, "unknown body 'natal.SUN'"),
-                (3, 1, "aspect refers to 'MAR', which is not placed"),
-                (3, 9, "unknown body 'natal.LUN'"),
-            ],
-        );
+        assert_errors("chart\nSUN 23:15", &[(2, 10, "expected sign")]);
     }
 }

@@ -71,39 +71,68 @@ fn render_styled(chart: &Chart, theme: &Style) -> Result<String, Vec<Diagnostic>
         }
     }
     let mut svg = String::new();
-    write_chart(&mut svg, &layout(chart, theme), theme).expect("writing to a String cannot fail");
+    write_chart(&mut svg, chart, &layout(chart, theme), theme)
+        .expect("writing to a String cannot fail");
     Ok(svg)
 }
 
-fn write_chart(svg: &mut String, layout: &Layout, theme: &Style) -> fmt::Result {
+fn write_text(svg: &mut String, title: &str) {
+    for character in title.chars() {
+        match character {
+            '&' => svg.push_str("&amp;"),
+            '<' => svg.push_str("&lt;"),
+            '>' => svg.push_str("&gt;"),
+            '"' => svg.push_str("&quot;"),
+            '\'' => svg.push_str("&apos;"),
+            '\t'
+            | '\n'
+            | '\r'
+            | '\u{20}'..='\u{d7ff}'
+            | '\u{e000}'..='\u{fffd}'
+            | '\u{10000}'..='\u{10ffff}' => svg.push(character),
+            _ => svg.push('\u{fffd}'),
+        }
+    }
+}
+
+fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Style) -> fmt::Result {
     let ((x, y), (w, h)) = layout.view_box;
     let (left, top, width, height) = (Number(x), Number(y), Number(w), Number(h));
-    let (cw, ch) = (Number(layout.canvas.0), Number(layout.canvas.1));
+    let (cw, ch) = match &chart.settings.canvas {
+        Some(canvas) => (canvas.clone(), canvas.clone()),
+        None => (
+            Number(layout.canvas.0).to_string(),
+            Number(layout.canvas.1).to_string(),
+        ),
+    };
     writeln!(
         svg,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{left} {top} {width} {height}" width="{cw}" height="{ch}">"#
     )?;
     if let Some(title) = layout.title {
         svg.push_str("<title>");
-        for character in title.chars() {
-            match character {
-                '&' => svg.push_str("&amp;"),
-                '<' => svg.push_str("&lt;"),
-                '>' => svg.push_str("&gt;"),
-                '"' => svg.push_str("&quot;"),
-                '\'' => svg.push_str("&apos;"),
-                '\t'
-                | '\n'
-                | '\r'
-                | '\u{20}'..='\u{d7ff}'
-                | '\u{e000}'..='\u{fffd}'
-                | '\u{10000}'..='\u{10ffff}' => svg.push(character),
-                _ => svg.push('\u{fffd}'),
-            }
-        }
+        write_text(svg, title);
         svg.push_str("</title>\n");
     }
 
+    if let Some(wheel) = chart.wheels.first() {
+        let labels = &wheel.labels;
+        let mut entries = Vec::new();
+        for (key, value) in [
+            ("house-system", &labels.house_system),
+            ("node", &labels.node),
+            ("lilith", &labels.lilith),
+        ] {
+            if let Some(value) = value {
+                entries.push(format!("{key} {value}"));
+            }
+        }
+        if !entries.is_empty() {
+            svg.push_str("<desc>");
+            write_text(svg, &entries.join(", "));
+            svg.push_str("</desc>\n");
+        }
+    }
     if let Some(fill) = theme.canvas {
         writeln!(
             svg,
@@ -614,7 +643,7 @@ mod tests {
             ("TRI", "#2E9E44", 120, 390.0, 455.88),
         ] {
             let svg = render(&format!(
-                "natal\nSUN 0\nMER 1\nLUN {angle}\nVEN {}\nSUN -{kind}- LUN",
+                "chart\nSUN 0\nMER 1\nLUN {angle}\nVEN {}\naspects A\nSUN -{kind}- LUN\nend",
                 angle - 1
             ))
             .unwrap();
@@ -635,15 +664,20 @@ mod tests {
             ("SUN -OPP- LUN", "227.5 300"),
             ("LUN -OPP- SUN", "372.5 300"),
         ] {
-            let svg = render(&format!("natal\nSUN 0\nMER 90\nVEN 150\nLUN 180\n{aspect}")).unwrap();
+            let svg = render(&format!(
+                "chart\nSUN 0\nMER 90\nVEN 150\nLUN 180\naspects A\n{aspect}\nend"
+            ))
+            .unwrap();
             assert!(aspect_elements(&svg).contains(&format!("translate({position})")));
         }
     }
 
     #[test]
     fn quincunx_uses_the_free_side_when_an_opposition_occupies_its_gap() {
-        let svg =
-            render("natal\nSUN 0\nVEN 150\nMER 25\nLUN 205\nSUN -QNX- VEN\nMER -OPP- LUN").unwrap();
+        let svg = render(
+            "chart\nSUN 0\nVEN 150\nMER 25\nLUN 205\naspects A\nSUN -QNX- VEN\nMER -OPP- LUN\nend",
+        )
+        .unwrap();
         assert!(aspect_elements(&svg).contains("translate(341.6 359.38)"));
     }
 
@@ -655,7 +689,10 @@ mod tests {
             (1, 359, 120, 300),
             (268, 272, 300, 120),
         ] {
-            let svg = render(&format!("natal\nSUN {a}\nMER {b}\nSUN -CNJ- MER")).unwrap();
+            let svg = render(&format!(
+                "chart\nSUN {a}\nMER {b}\naspects A\nSUN -CNJ- MER\nend"
+            ))
+            .unwrap();
             assert_eq!(
                 aspect_elements(&svg),
                 format!(
@@ -668,7 +705,9 @@ mod tests {
 
     #[test]
     fn aspects_follow_source_order_between_circle_and_logo_disc() {
-        let svg = render("natal\nSUN 0\nMER 60\nLUN 180\nSUN -SXT- MER\nSUN -OPP- LUN").unwrap();
+        let svg =
+            render("chart\nSUN 0\nMER 60\nLUN 180\naspects A\nSUN -SXT- MER\nSUN -OPP- LUN\nend")
+                .unwrap();
         let elements = aspect_elements(&svg);
         assert!(elements.find("#2E9E44").unwrap() < elements.find("#D62828").unwrap());
         assert!(svg.find(r#"r="180" fill="none""#).unwrap() < svg.find(elements).unwrap());
@@ -693,7 +732,7 @@ mod tests {
         assert!(render_chart(&chart).is_ok());
         chart.wheels.push(chart.wheels[0].clone());
         assert!(render_chart(&chart).is_err());
-        let mut chart = parse("natal\nSUN 0\nMAR 90\nSUN -90- MAR").unwrap();
+        let mut chart = parse("chart\nSUN 0\nMAR 90\naspects A\nSUN -90- MAR\nend").unwrap();
         chart.wheels.push(crate::Wheel::default());
         assert!(render_chart(&chart).is_err());
         chart.wheels.pop();
@@ -705,12 +744,12 @@ mod tests {
         assert!(render_chart(&chart).is_err());
         chart.aspects[0].from.wheel = 0;
         chart.wheels[0].placements.pop();
-        assert_eq!(render_chart(&chart).unwrap_err()[0].line, 4);
+        assert_eq!(render_chart(&chart).unwrap_err()[0].line, 5);
     }
 
     #[test]
     fn header_only_renders_the_empty_wheel() {
-        let svg = render("natal").unwrap();
+        let svg = render("chart").unwrap();
         assert_well_formed(&svg);
         assert_eq!(glyph_count(&svg, "signs"), 12);
         assert_eq!(glyph_count(&svg, "planets"), 0);
@@ -721,7 +760,7 @@ mod tests {
 
     #[test]
     fn logo_disc_overlays_the_aspect_area_on_every_wheel() {
-        for source in ["natal", EXAMPLE] {
+        for source in ["chart", EXAMPLE] {
             let svg = render(source).unwrap();
             let (wheel, centre) = svg
                 .split_once(r#"<circle cx="300" cy="300" r="180" fill="none""#)
@@ -738,7 +777,7 @@ mod tests {
 
     #[test]
     fn invalid_source_returns_all_parse_diagnostics() {
-        let source = "natal\nOphiuchus 0\nMoon 361";
+        let source = "chart\nOphiuchus 0\nMoon 361";
         let diagnostics = render(source).unwrap_err();
         assert_eq!(diagnostics.len(), 2);
         assert_eq!(diagnostics, parse(source).unwrap_err());
@@ -748,12 +787,12 @@ mod tests {
     fn title_escapes_xml_metacharacters() {
         let svg = render_chart(&Chart {
             title: Some("<A & B> \"C's\"".into()),
-            ..parse("natal").unwrap()
+            ..parse("chart").unwrap()
         })
         .unwrap();
         assert_well_formed(&svg);
         assert!(svg.contains("<title>&lt;A &amp; B&gt; &quot;C&apos;s&quot;</title>"));
-        assert!(render("natal \"Parsed title\"")
+        assert!(render("chart \"Parsed title\"")
             .unwrap()
             .contains("<title>Parsed title</title>"));
     }
@@ -778,7 +817,7 @@ mod tests {
 
     #[test]
     fn labels_use_exact_degrees_and_minutes_and_a_separate_retrograde_marker() {
-        let svg = render("natal\nMoon 4:2 Pisces\nMercury 4:5 Pisces R").unwrap();
+        let svg = render("chart\nMoon 4:2 Pisces\nMercury 4:5 Pisces R").unwrap();
         assert_well_formed(&svg);
         assert!(svg.contains(">04°02′</text>"));
         assert!(svg.contains(">04°05′</text>"));

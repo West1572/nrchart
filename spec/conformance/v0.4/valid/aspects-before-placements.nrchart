@@ -1,0 +1,9 @@
+chart
+  SUN 0
+  LUN 120
+  VEN 180
+
+aspects A
+  Moon -tri- SUN
+  LUN -60- Venus
+end

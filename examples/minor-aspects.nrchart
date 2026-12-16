@@ -1,6 +1,8 @@
-natal "Minor aspects"
+chart "Minor aspects"
   Sun 358
   Moon 31
   Venus 148
+aspects A
   Sun -SSX- Moon
   Sun -150- Venus
+end

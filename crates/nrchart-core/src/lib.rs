@@ -3,7 +3,7 @@
 //! Pure function: NRChart source text → SVG. No I/O, network, clock or
 //! ephemeris calculations: positions come from the source text.
 //!
-//! Pipeline: `parse → AST → validate → layout → svg`.
+//! Pipeline: `parse → resolve → layout → svg`.
 
 #![warn(missing_docs)]
 
@@ -17,8 +17,8 @@ mod model;
 mod parser;
 
 pub use diagnostic::Diagnostic;
-pub use model::Houses;
 pub use model::{Aspect, AspectKind, Body, BodyRef, Chart, Longitude, Placement, Sign, Wheel};
+pub use model::{Filter, Houses, Labels, Layer, Mode, Orientation, Point, Settings};
 pub use parser::parse;
 
 #[doc(hidden)]
