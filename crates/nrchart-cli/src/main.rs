@@ -164,7 +164,41 @@ fn file_id(file: &fs::File) -> io::Result<(u64, [u8; 16])> {
     Ok((info.volume, info.index))
 }
 
+#[cfg(unix)]
+fn redirected_input() -> io::Result<Option<fs::File>> {
+    use std::os::fd::AsFd;
+    let file = fs::File::from(io::stdin().as_fd().try_clone_to_owned()?);
+    Ok(file.metadata()?.is_file().then_some(file))
+}
+
+#[cfg(windows)]
+fn redirected_input() -> io::Result<Option<fs::File>> {
+    use std::os::windows::io::{AsHandle, AsRawHandle, RawHandle};
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFileType(handle: RawHandle) -> u32;
+    }
+    let stdin = io::stdin();
+    // SAFETY: stdin owns the handle throughout the call.
+    match unsafe { GetFileType(stdin.as_raw_handle()) } {
+        1 => Ok(Some(fs::File::from(
+            stdin.as_handle().try_clone_to_owned()?,
+        ))),
+        _ => Ok(None),
+    }
+}
+
 fn write_svg(input: Option<&fs::File>, path: &Path, svg: &str) -> io::Result<()> {
+    #[cfg(any(unix, windows))]
+    let redirected;
+    #[cfg(any(unix, windows))]
+    let input = match input {
+        Some(file) => Some(file),
+        None => {
+            redirected = redirected_input()?;
+            redirected.as_ref()
+        }
+    };
     // Check the same handle we truncate, even if a path changes during rendering.
     let mut output = fs::OpenOptions::new()
         .write(true)

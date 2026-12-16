@@ -240,6 +240,7 @@ The CLI reports errors on stderr as `file:line:column: error: message`. Lines an
 | 2 | `Sun 23:15` | 10 | `expected sign` |
 | 3 | `Moon 360` | 6 | `longitude 360 is out of range [0, 360)` |
 | 4 | `H1 15 Ari R` | 11 | `a house cusp cannot be retrograde` |
+| 4 | `H1 15 Ari R` | 1 | `missing houses H2, H3, H4, H5, H6` |
 
 ## Migrating from v0.3
 

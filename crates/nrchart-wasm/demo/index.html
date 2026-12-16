@@ -18,7 +18,13 @@ In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:800
     select, button { font: inherit; padding: .25rem .5rem; }
     textarea { box-sizing: border-box; width: 100%; min-height: 18rem; padding: .75rem; font: 1rem monospace; }
     #preview img { display: block; max-width: 100%; height: auto; }
-    #diagnostics { color: #962525; }
+    #diagnostics:not(:empty) { padding: .5rem; }
+    main:has(#theme option[value="neoregul"]:checked) #diagnostics { color: #B51A26; background: #FFFFFF; }
+    main:has(#theme option[value="iris"]:checked) #diagnostics { color: #AB1634; background: #FFFFFF; }
+    main:has(#theme option[value="eclipse"]:checked) #diagnostics { color: #FFA5A5; background: #160E28; }
+    main:has(#theme option[value="classic"]:checked) #diagnostics { color: #AA1626; background: #FFFFFF; }
+    main:has(#theme option[value="slate"]:checked) #diagnostics { color: #FF9D9D; background: #181B20; }
+    main:has(#theme option[value="ink"]:checked) #diagnostics { color: #000000; background: #FFFFFF; }
   </style>
 </head>
 <body>
