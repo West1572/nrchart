@@ -16,6 +16,7 @@ fn readme_gallery_matches_rendered_sources() {
     }
     assert!(images.contains("houses"));
     assert!(images.contains("example"));
+    assert!(images.contains("synastry"));
     for name in images {
         let theme = name.strip_prefix("houses-");
         let chart = if theme.is_some() { "houses" } else { name };

@@ -39,6 +39,8 @@ In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:800
           <option value="auto">Auto aspects</option>
           <option value="whole">Whole Sign</option>
           <option value="minor">Minor aspects</option>
+          <option value="synastry">Synastry</option>
+          <option value="transits">Natal + transits</option>
         </select>
         <label for="theme">Theme</label>
         <select id="theme">
@@ -62,6 +64,96 @@ In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:800
     import init, { render } from '../pkg/nrchart_wasm.js';
 
     const presets = {
+      transits: `settings
+  title "Natal + transits"
+  orient asc NATAL
+end
+
+chart "Transits" as TRANSIT
+  SUN 22:30.3 Ari
+  MER 15:12.5 Ari R
+  VEN 8:14.2 Ari
+  MAR 14:26.8 Pis
+  JUP 20:43.7 Tau
+  SAT 14:50.1 Pis
+end
+
+chart "Natal" as NATAL
+  H1 17:20.4 Leo
+  H2 10:34.8 Vir
+  H3 8:22.3 Lib
+  H4 12:10.6 Sco
+  H5 18:47.2 Sag
+  H6 21:52.1 Cap
+
+  SUN 22:15.7 Leo
+  LUN 4:02.3 Pis
+  MER 12:10.8 Leo
+  VEN 17:48.2 Can
+  MAR 29:59.4 Sco
+  JUP 3:23.1 Tau
+  SAT 23:15.9 Sag R
+end
+
+aspects TRANSIT and NATAL
+  mode auto
+  kinds major
+  orb all 2
+end
+`,
+      synastry: `settings
+  title "Synastry"
+  orient asc
+end
+
+chart "Anna" as A
+  H1 17:20.4 Leo
+  H2 10:34.8 Vir
+  H3 8:22.3 Lib
+  H4 12:10.6 Sco
+  H5 18:47.2 Sag
+  H6 21:52.1 Cap
+
+  SUN 22:15.7 Leo
+  LUN 4:02.3 Pis
+  MER 12:10.8 Leo
+  VEN 17:48.2 Can
+  MAR 29:59.4 Sco
+  JUP 3:23.1 Tau
+  SAT 23:15.9 Sag R
+end
+
+chart "Ben" as B
+  H1 6:12.3 Tau
+  H2 8:18.2 Gem
+  H3 29:15.8 Gem
+  H4 20:22.3 Can
+  H5 15:10.8 Leo
+  H6 21:01.2 Vir
+
+  SUN 21:10.8 Ari
+  LUN 16:25.5 Cap
+  MER 5:32.4 Ari R
+  VEN 3:10.9 Pis
+  MAR 10:51.3 Gem
+  JUP 20:33.7 Lib R
+  SAT 6:19.2 Aqu
+end
+
+aspects A
+  SUN -120- SAT
+end
+
+aspects B
+  SUN -180- JUP
+end
+
+aspects A and B
+  LUN -0- VEN
+  VEN -180- LUN
+  MER -60- MAR
+end
+`,
       houses: `settings
   orient asc
 end

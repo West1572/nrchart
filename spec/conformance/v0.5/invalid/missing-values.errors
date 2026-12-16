@@ -1,0 +1,7 @@
+2:9: expected accent colour #RRGGBB
+3:8: expected quoted text
+4:6: expected quoted text
+10:13: duplicate aspect kind '120'
+11:11: orb must be between 0 and 15 degrees inclusive
+12:3: aspect refers to 'SUN', which is not placed
+12:12: aspect refers to 'MAR', which is not placed

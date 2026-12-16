@@ -1,8 +1,10 @@
 # NRChart conformance suite
 
 This suite defines the language contract every NRChart implementation must pass.
-The current harness runs [v0.4](../v0.4.md). The [v0.5 specification](../v0.5.md)
-retains those valid inputs and their exact SVGs. Its new cases are pending in #68.
+The harness runs both [v0.4](../v0.4.md) and [v0.5](../v0.5.md).
+The v0.4 cases preserve single-chart output. The v0.5 cases cover one to four
+rings, all six themes, layer policies, display overrides and diagnostics.
+The harness also compares the full and short forms of the same chart byte for byte.
 The v0.2 and v0.3 suites remain as history.
 The v0.1 suite remains available in the `v0.1.0` tag.
 

@@ -1,0 +1,36 @@
+settings
+  title "Natal + transits"
+  orient asc NATAL
+end
+
+chart "Transits" as TRANSIT
+  SUN 22:30.3 Ari
+  MER 15:12.5 Ari R
+  VEN 8:14.2 Ari
+  MAR 14:26.8 Pis
+  JUP 20:43.7 Tau
+  SAT 14:50.1 Pis
+end
+
+chart "Natal" as NATAL
+  H1 17:20.4 Leo
+  H2 10:34.8 Vir
+  H3 8:22.3 Lib
+  H4 12:10.6 Sco
+  H5 18:47.2 Sag
+  H6 21:52.1 Cap
+
+  SUN 22:15.7 Leo
+  LUN 4:02.3 Pis
+  MER 12:10.8 Leo
+  VEN 17:48.2 Can
+  MAR 29:59.4 Sco
+  JUP 3:23.1 Tau
+  SAT 23:15.9 Sag R
+end
+
+aspects TRANSIT and NATAL
+  mode auto
+  kinds major
+  orb all 2
+end

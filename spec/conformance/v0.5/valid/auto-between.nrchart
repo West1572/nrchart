@@ -1,0 +1,22 @@
+settings
+  theme ink
+  orient asc
+  kinds major
+  orb all 1
+end
+chart "Outer" as A
+  ASC 47
+  SUN 10
+  MAR 70
+end
+chart "Inner" as B
+  ASC 210
+  SUN 133
+  LUN 100
+  VEN 195
+end
+aspects A and B
+  mode auto
+  kinds TRI OPP
+  orb TRI 3
+end
