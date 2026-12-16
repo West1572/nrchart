@@ -1,0 +1,46 @@
+settings
+  theme slate
+  orient asc C
+end
+chart "Transit" as T
+  SUN 35
+  MER 36
+  VEN 38 R
+  ASC 16
+  MC 284
+end
+chart "Return" as B
+  SUN 155
+  LUN 215
+  H1 32
+  H2 62
+  H3 92
+  H4 122
+  H5 152
+  H6 182
+end
+chart "Progression" as C
+  ASC 127
+  angles off
+  SUN 305
+  SAT 125
+end
+chart "Natal" as D
+  accent #F3AB71
+  SUN 35
+  MAR 215
+  JUP 305
+  ASC 76
+  MC 347
+end
+aspects T and B
+  SUN -120- SUN
+  SUN -180- LUN
+end
+aspects C and D
+  SUN -0- JUP
+  SAT -90- SUN
+end
+aspects D
+  SUN -180- MAR
+end

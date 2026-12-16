@@ -25,7 +25,6 @@ pub fn render_with_options(
     options: &RenderOptions,
 ) -> Result<String, Vec<Diagnostic>> {
     let chart = parse(source)?;
-    check_wheel_count(&chart)?;
     let style = theme::resolve(options.theme.as_deref().or(chart.settings.theme.as_deref()))
         .map_err(|message| vec![Diagnostic::new(0, 0, message)])?;
     render_styled(&chart, style)
@@ -35,11 +34,13 @@ pub fn render_with_options(
 /// Settings and wheel titles, and layer declarations, take precedence over
 /// the parse-time snapshots in `Chart::title` and `Chart::aspects`.
 ///
-/// Requires exactly one wheel (which may be empty), at most one placement
+/// Requires one to four wheels (which may be empty), at most one placement
 /// per body and two resolved endpoints for each aspect. Invalid settings and
 /// layer wheel indices have no source location (line 0, column 0).
 pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
-    check_wheel_count(chart)?;
+    if !(1..=4).contains(&chart.wheels.len()) {
+        return Err(vec![Diagnostic::new(1, 1, "expected one to four wheels")]);
+    }
     let style = theme::resolve(chart.settings.theme.as_deref())
         .map_err(|message| vec![Diagnostic::new(0, 0, message)])?;
     let model_error = |message| vec![Diagnostic::new(0, 0, message)];
@@ -68,36 +69,34 @@ pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
     render_styled(&current, style)
 }
 
-fn check_wheel_count(chart: &Chart) -> Result<(), Vec<Diagnostic>> {
-    if chart.wheels.len() > 1 {
-        return Err(vec![Diagnostic::new(
-            0,
-            0,
-            "several charts are not drawn yet",
-        )]);
-    }
-    Ok(())
-}
-
 fn render_styled(chart: &Chart, theme: &Style) -> Result<String, Vec<Diagnostic>> {
-    let [wheel] = chart.wheels.as_slice() else {
-        return Err(vec![Diagnostic::new(1, 1, "expected exactly one wheel")]);
-    };
-    let mut placed = [false; crate::Body::ALL.len()];
-    for placement in &wheel.placements {
-        let slot = &mut placed[placement.body as usize];
-        if *slot {
-            return Err(vec![Diagnostic::new(
-                1,
-                1,
-                format!("duplicate placement for '{}'", placement.body.code()),
-            )]);
+    let mut placed = [[false; crate::Body::ALL.len()]; 4];
+    for (wheel, slots) in chart.wheels.iter().zip(&mut placed) {
+        if let Some(accent) = &wheel.accent {
+            if accent.len() != 7
+                || !accent.starts_with('#')
+                || !accent[1..].bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err(vec![Diagnostic::new(0, 0, "invalid ring accent")]);
+            }
         }
-        *slot = true;
+        for placement in &wheel.placements {
+            let slot = &mut slots[placement.body as usize];
+            if *slot {
+                return Err(vec![Diagnostic::new(
+                    1,
+                    1,
+                    format!("duplicate placement for '{}'", placement.body.code()),
+                )]);
+            }
+            *slot = true;
+        }
     }
     for aspect in &chart.aspects {
         for endpoint in [aspect.from, aspect.to] {
-            if endpoint.wheel != 0 || !placed[endpoint.body as usize] {
+            if endpoint.wheel >= chart.wheels.len()
+                || !placed[endpoint.wheel][endpoint.body as usize]
+            {
                 return Err(vec![Diagnostic::new(
                     aspect.line.max(1),
                     1,
@@ -155,10 +154,13 @@ fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Style) 
         svg.push_str("</title>\n");
     }
 
-    if let Some(wheel) = chart.wheels.first() {
+    let multi = layout.rings.len() > 1;
+    let mut groups = Vec::new();
+    for (index, wheel) in chart.wheels.iter().enumerate() {
         let labels = &wheel.labels;
         let mut entries = Vec::new();
         for (key, value) in [
+            ("ref", &wheel.reference),
             ("house-system", &labels.house_system),
             ("node", &labels.node),
             ("lilith", &labels.lilith),
@@ -168,10 +170,18 @@ fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Style) 
             }
         }
         if !entries.is_empty() {
-            svg.push_str("<desc>");
-            write_text(svg, &entries.join(", "));
-            svg.push_str("</desc>\n");
+            let description = entries.join(", ");
+            groups.push(if multi {
+                format!("Ring {}: {description}", index + 1)
+            } else {
+                description
+            });
         }
+    }
+    if !groups.is_empty() {
+        svg.push_str("<desc>");
+        write_text(svg, &groups.join("; "));
+        svg.push_str("</desc>\n");
     }
     if let Some(fill) = theme.canvas {
         writeln!(
@@ -181,12 +191,27 @@ fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Style) 
     }
     write_wheel(svg, layout, theme)?;
 
-    if let Some(houses) = &layout.houses {
-        houses::write_houses(svg, houses, theme)?;
-    }
-    for ring in &layout.rings {
+    for (i, ring) in layout.rings.iter().enumerate() {
+        let suffix = if multi {
+            format!("-{}", i + 1)
+        } else {
+            String::new()
+        };
+        if multi {
+            writeln!(
+                svg,
+                r#"<g id="ring{suffix}" stroke="{}" stroke-width="{}">"#,
+                theme.aspect_ring,
+                Number(theme.aspect_ring_width)
+            )?;
+            dot(svg, layout.center, ring.outer, "none")?;
+            writeln!(svg, "</g>")?;
+        }
+        if let Some(houses) = &ring.houses {
+            houses::write_houses(svg, houses, theme, &suffix)?;
+        }
         if !ring.bodies.is_empty() {
-            write_planets(svg, ring, theme)?;
+            write_planets(svg, ring, theme, &suffix)?;
         }
     }
     writeln!(
@@ -200,9 +225,57 @@ fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Style) 
     )?;
 
     if let Some(items) = &layout.aspects {
-        write_aspects(svg, items, layout.houses.is_some(), layout.mask_size, theme)?;
+        write_aspects(
+            svg,
+            items,
+            !multi && layout.rings[0].houses.is_some(),
+            layout.mask_size,
+            theme,
+        )?;
+    }
+    if multi {
+        write_annotations(svg, layout, theme)?;
     }
     writeln!(svg, "</svg>")
+}
+
+fn write_annotations(svg: &mut String, layout: &Layout, theme: &Style) -> fmt::Result {
+    writeln!(
+        svg,
+        r#"<g fill="{}" font-family="{}" font-size="12" text-anchor="middle">"#,
+        theme.label, theme.font_family
+    )?;
+    let badge = |svg: &mut String, (x, y): (f64, f64), i: usize| -> fmt::Result {
+        dot(svg, (x - 4., y), 3., layout.rings[i].accent)?;
+        writeln!(
+            svg,
+            r#"<text x="{}" y="{}">{}</text>"#,
+            Number(x + 4.),
+            Number(y + 4.),
+            i + 1
+        )
+    };
+    for &(position, index) in &layout.badges {
+        badge(svg, position, index)?;
+    }
+    for (i, ring) in layout.rings.iter().enumerate() {
+        badge(svg, ring.badge, i)?;
+    }
+    writeln!(svg, r#"<g id="legend">"#)?;
+    let (x, mut y) = layout.legend;
+    for (i, ring) in layout.rings.iter().enumerate() {
+        badge(svg, (x, y), i)?;
+        write!(
+            svg,
+            r#"<text x="{}" y="{}" text-anchor="start">"#,
+            Number(x + 16.),
+            Number(y + 4.)
+        )?;
+        write_text(svg, ring.caption);
+        writeln!(svg, "</text>")?;
+        y += 22.;
+    }
+    writeln!(svg, "</g>\n</g>")
 }
 
 fn write_aspects(
@@ -395,11 +468,11 @@ fn write_wheel(svg: &mut String, chart: &Layout, theme: &Style) -> fmt::Result {
     writeln!(svg, "</g>")
 }
 
-fn write_planets(svg: &mut String, ring: &Ring, theme: &Style) -> fmt::Result {
+fn write_planets(svg: &mut String, ring: &Ring, theme: &Style, suffix: &str) -> fmt::Result {
     writeln!(
         svg,
         r#"<g stroke="{}" stroke-width="{}">"#,
-        theme.pointer,
+        ring.pointer,
         Number(theme.pointer_width)
     )?;
 
@@ -422,7 +495,7 @@ fn write_planets(svg: &mut String, ring: &Ring, theme: &Style) -> fmt::Result {
 
     glyph_group(
         svg,
-        "planets",
+        &format!("planets{suffix}"),
         theme.planet_glyph,
         theme.planet_scale,
         theme.planet_width,
@@ -836,11 +909,11 @@ mod tests {
         assert!(render_chart(&chart).is_err());
         chart.wheels.push(crate::Wheel::default());
         assert!(render_chart(&chart).is_ok());
-        chart.wheels.push(chart.wheels[0].clone());
+        chart.wheels.resize(5, crate::Wheel::default());
         assert!(render_chart(&chart).is_err());
         let mut chart = parse("chart\nSUN 0\nMAR 90\naspects A\nSUN -90- MAR\nend").unwrap();
         chart.wheels.push(crate::Wheel::default());
-        assert!(render_chart(&chart).is_err());
+        assert!(render_chart(&chart).is_ok());
         chart.wheels.pop();
         let wheel = &mut chart.wheels[0];
         wheel.placements.push(wheel.placements[0].clone());

@@ -21,7 +21,8 @@ pub(crate) struct Layout<'a> {
     pub wheel: WheelLayout,
     pub sectors: [Sector; 12],
     pub ticks: Vec<Segment>,
-    pub houses: Option<HouseLayout>,
+    pub badges: Vec<(Point, usize)>,
+    pub legend: Point,
     pub rings: Vec<Ring<'a>>,
     pub aspects: Option<Vec<AspectLayout>>,
     pub mask_size: f64,
@@ -35,6 +36,12 @@ pub(crate) struct Sector {
 }
 
 pub(crate) struct Ring<'a> {
+    pub houses: Option<HouseLayout>,
+    pub outer: f64,
+    pub badge: Point,
+    pub caption: &'a str,
+    pub accent: &'a str,
+    pub pointer: &'a str,
     pub glyph_radius: f64,
     pub label_radius: f64,
     pub bodies: Vec<BodyLayout<'a>>,
@@ -62,8 +69,9 @@ pub(crate) enum AspectLayout {
 }
 
 pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
-    let data = chart.wheels.first();
-    let wheel = WheelLayout {
+    let count = chart.wheels.len();
+    let multi = count > 1;
+    let mut wheel = WheelLayout {
         origin: match chart.settings.orient {
             Some(crate::Orientation::Asc(index)) => chart
                 .wheels
@@ -74,11 +82,74 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
         },
         ..WheelLayout::DEFAULT
     };
-    let houses =
-        data.and_then(|w| houses::layout(w, &w.effective_display(&chart.settings), &wheel, theme));
-    let padding = houses.as_ref().map_or(0.0, HouseLayout::padding);
-
-    let size = 2.0 * (CENTER + padding);
+    // Build outwards, leaving the central chord geometry unchanged.
+    // 160 + 80 per ring + 14 for ticks + 38 for the band + 8 margin
+    // gives the trial sides of 760, 920 and 1080 before annotations.
+    if multi {
+        wheel.aspect = 160.0;
+    }
+    let mut rings = Vec::new();
+    let mut radius = wheel.aspect
+        + if multi && !chart.aspects.is_empty() {
+            18.0 * count as f64
+        } else {
+            0.0
+        };
+    for (index, source) in chart.wheels.iter().enumerate().rev() {
+        let display = source.effective_display(&chart.settings);
+        let mut local = WheelLayout {
+            origin: wheel.origin,
+            ..WheelLayout::DEFAULT
+        };
+        if multi {
+            local.aspect = radius;
+            local.label = radius + 21.0;
+            local.planet_glyph = radius + 46.0;
+            local.band_inner = radius + 80.0;
+            local.band_outer = local.band_inner;
+        }
+        let houses = houses::layout(source, &display, &local, theme, multi);
+        radius = local.band_inner;
+        if multi && houses.is_some() {
+            radius += if display.labels { 76.0 } else { 32.0 };
+        }
+        let mut ring = Ring::new(source, &local, display.labels, multi);
+        ring.houses = houses;
+        ring.outer = radius;
+        ring.accent = source
+            .accent
+            .as_deref()
+            .unwrap_or(theme.layer_accents[index]);
+        ring.pointer = source.accent.as_deref().unwrap_or(theme.pointer);
+        if multi {
+            ring.badge = ring.badge_position(&local);
+        }
+        rings.push(ring);
+    }
+    rings.reverse();
+    let mut padding = rings[0].houses.as_ref().map_or(0.0, HouseLayout::padding);
+    let mut size = 2.0 * (CENTER + padding);
+    let mut top = -padding;
+    let mut legend = (0., 0.);
+    if multi {
+        wheel.band_inner = radius + TICK_LENGTH_10_DEG;
+        wheel.band_outer = wheel.band_inner + 38.0;
+        let half = wheel.band_outer + 8.0;
+        let width = rings
+            .iter()
+            .map(|r| r.caption.chars().count())
+            .max()
+            .unwrap_or(0) as f64
+            * 15.0
+            + 64.0;
+        size = (2.0 * half + count as f64 * 22.0 + 8.0).max(width);
+        padding = size / 2.0 - CENTER;
+        top = CENTER - half;
+        legend = (CENTER - half + 20.0, CENTER + half + 12.0);
+        if width > 2.0 * half {
+            legend.0 = 20.0 - padding;
+        }
+    }
     let center = (CENTER, CENTER);
     let sign_radius = (wheel.band_outer + wheel.band_inner) / 2.0;
     let sectors = Sign::ALL.map(|sign| {
@@ -108,14 +179,9 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
             )
         })
         .collect();
-    let rings = chart
-        .wheels
-        .first()
-        .map(|w| Ring::new(w, &wheel, w.effective_display(&chart.settings).labels))
-        .into_iter()
-        .collect();
+    let mut badges = Vec::new();
     let aspects =
-        (!chart.aspects.is_empty()).then(|| aspects(chart, &wheel, houses.as_ref(), theme));
+        (!chart.aspects.is_empty()).then(|| aspects(chart, &wheel, &rings, theme, &mut badges));
     Layout {
         title: chart
             .settings
@@ -126,12 +192,13 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
                 _ => None,
             }),
         canvas: (size, size),
-        view_box: ((-padding, -padding), (size, size)),
+        view_box: ((-padding, top), (size, size)),
         center,
         wheel,
         sectors,
         ticks,
-        houses,
+        badges,
+        legend,
         rings,
         aspects,
         mask_size: 2.0 * CENTER,
@@ -145,16 +212,31 @@ impl WheelLayout {
 }
 
 impl<'a> Ring<'a> {
-    fn new(source: &'a crate::Wheel, wheel: &WheelLayout, labels: bool) -> Self {
+    fn new(source: &'a crate::Wheel, wheel: &WheelLayout, labels: bool, multi: bool) -> Self {
         let placements = &source.placements;
         let mut ring = Self {
+            houses: None,
+            outer: wheel.band_inner,
+            badge: (0., 0.),
+            accent: "",
+            pointer: "",
+            caption: source
+                .label
+                .as_deref()
+                .or(source.title.as_deref())
+                .unwrap_or(""),
             glyph_radius: wheel.planet_glyph,
             label_radius: wheel.label,
             bodies: Vec::with_capacity(placements.len()),
         };
         let exact: Vec<_> = placements.iter().map(|p| p.longitude.degrees()).collect();
         let position = |i: usize| &source.positions[placements[i].body as usize];
-        let displays = spread_by(&exact, MIN_GAP, |a, b| position(a).cmp(position(b)));
+        let gap = if multi {
+            (34.0 / ring.label_radius).to_degrees()
+        } else {
+            MIN_GAP
+        };
+        let displays = spread_by(&exact, gap, |a, b| position(a).cmp(position(b)));
         for (placement, display) in placements.iter().zip(displays) {
             let (x, y) = wheel.point(ring.label_radius, display);
             ring.bodies.push(BodyLayout {
@@ -171,13 +253,63 @@ impl<'a> Ring<'a> {
         }
         ring
     }
+
+    // Project the radial house strokes onto the glyph track, then choose
+    // the slot with the greatest clearance from both strokes and bodies.
+    fn badge_position(&self, wheel: &WheelLayout) -> Point {
+        let obstacles: Vec<_> = self
+            .bodies
+            .iter()
+            .map(|b| b.glyph)
+            .chain(self.houses.iter().flat_map(|h| &h.lines).map(|line| {
+                let (x, y) = line.segment.0;
+                let scale = self.glyph_radius / wheel.aspect;
+                (CENTER + (x - CENTER) * scale, CENTER + (y - CENTER) * scale)
+            }))
+            .collect();
+        (0..360)
+            .map(|d| wheel.point(self.glyph_radius, d as f64))
+            .max_by_key(|&(x, y)| {
+                obstacles
+                    .iter()
+                    .map(|&(u, v)| (x - u).hypot(y - v) as u32)
+                    .min()
+            })
+            .unwrap()
+    }
+}
+
+// Keep declaration order and direction. The map only indexes the first
+// occurrence. Each endpoint bitset contains one bit per contributing ring.
+fn visible_aspects(chart: &Chart) -> Vec<(&crate::Aspect, [u8; 2])> {
+    let mut visible: Vec<(&crate::Aspect, [u8; 2])> = Vec::new();
+    let mut seen = std::collections::BTreeMap::new();
+    for aspect in &chart.aspects {
+        let exact = |r: BodyRef| chart.wheels[r.wheel].positions[r.body as usize].as_ref();
+        let (a, b) = (exact(aspect.from), exact(aspect.to));
+        let masks = [1u8 << aspect.from.wheel, 1u8 << aspect.to.wheel];
+        if chart.wheels.len() > 1 && a.is_some() && b.is_some() {
+            let key = (aspect.kind.angle(), a.min(b), a.max(b));
+            let (index, reversed) = *seen.entry(key).or_insert((visible.len(), a > b));
+            if index < visible.len() {
+                let (_, contributors) = &mut visible[index];
+                let side = usize::from(reversed != (a > b));
+                contributors[side] |= masks[0];
+                contributors[1 - side] |= masks[1];
+                continue;
+            }
+        }
+        visible.push((aspect, masks));
+    }
+    visible
 }
 
 fn aspects(
     chart: &Chart,
     layout: &WheelLayout,
-    houses: Option<&HouseLayout>,
+    rings: &[Ring],
     theme: &Style,
+    badges: &mut Vec<(Point, usize)>,
 ) -> Vec<AspectLayout> {
     let mut items = Vec::new();
     let mut placed = Vec::new();
@@ -190,7 +322,16 @@ fn aspects(
             .find(|p| p.body == reference.body)
             .map(|p| p.longitude.degrees())
     };
-    for aspect in &chart.aspects {
+    let mut ends: Vec<(f64, u8)> = Vec::new();
+    let mut annotate = |longitude: f64, mask: u8| {
+        let angle = longitude.rem_euclid(360.);
+        if let Some(end) = ends.iter_mut().find(|e| e.0 == angle) {
+            end.1 |= mask;
+        } else {
+            ends.push((angle, mask));
+        }
+    };
+    for (aspect, masks) in visible_aspects(chart) {
         let a = longitude(aspect.from).expect("validated aspect endpoint");
         let b = longitude(aspect.to).expect("validated aspect endpoint");
         if aspect.kind == AspectKind::Conjunction {
@@ -198,6 +339,7 @@ fn aspects(
             let arc = (b - a).rem_euclid(360.0);
             let arc = if arc > 180.0 { arc - 360.0 } else { arc };
 
+            annotate(a + arc / 2., masks[0] | masks[1]);
             items.push(AspectLayout::Conjunction(
                 layout.point(layout.aspect, a + arc / 2.0),
             ));
@@ -206,7 +348,15 @@ fn aspects(
         let from = layout.point(layout.aspect, a);
         let to = layout.point(layout.aspect, b);
 
-        let glyph = aspect_position(from, to, &placed, houses, theme);
+        annotate(a, masks[0]);
+        annotate(b, masks[1]);
+        let glyph = aspect_position(
+            from,
+            to,
+            &placed,
+            rings.iter().filter_map(|r| r.houses.as_ref()),
+            theme,
+        );
         placed.push(glyph);
         items.push(AspectLayout::Chord {
             kind: aspect.kind,
@@ -214,6 +364,18 @@ fn aspects(
             to,
             glyph,
         });
+    }
+    if rings.len() > 1 {
+        let angles: Vec<_> = ends.iter().map(|e| e.0).collect();
+        for ((_, mask), angle) in ends.into_iter().zip(crate::geometry::spread(&angles, 7.5)) {
+            let mut radius = layout.aspect + 14.;
+            for index in 0..rings.len() {
+                if mask & (1 << index) != 0 {
+                    badges.push((layout.point(radius, angle), index));
+                    radius += 18.;
+                }
+            }
+        }
     }
     items
 }
@@ -262,11 +424,11 @@ fn arrow_interval(vertices: [Point; 3], radius: f64) -> Option<(f64, f64)> {
     (lo < hi).then_some((lo, hi))
 }
 
-fn aspect_position(
+fn aspect_position<'a>(
     from: Point,
     to: Point,
     placed: &[Point],
-    houses: Option<&HouseLayout>,
+    houses: impl IntoIterator<Item = &'a HouseLayout>,
     theme: &Style,
 ) -> Point {
     let mid = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
@@ -285,7 +447,7 @@ fn aspect_position(
         .iter()
         .filter_map(|&p| disc_interval(project(p), 2.0 * theme.gap_radius))
         .collect();
-    if let Some(houses) = houses {
+    for houses in houses {
         for marker in houses.lines.iter().filter_map(|line| line.marker.as_ref()) {
             intervals.extend(match *marker {
                 AxisMarker::Circle { center, radius } => disc_interval(
@@ -356,7 +518,7 @@ mod tests {
         let chart = parse(include_str!("../../../examples/houses.nrchart")).unwrap();
         let l = layout(&chart, &NEOREGUL);
         let reach = l.wheel.aspect + NEOREGUL.gap_radius;
-        for line in l.houses.unwrap().lines {
+        for line in &l.rings[0].houses.as_ref().unwrap().lines {
             match line.marker {
                 Some(AxisMarker::Circle {
                     center: (x, y),
@@ -385,7 +547,7 @@ mod tests {
                 (x - 90., y),
                 (x + 90., y),
                 &[],
-                l.houses.as_ref(),
+                l.rings[0].houses.as_ref(),
                 &NEOREGUL,
             )
         };
@@ -407,7 +569,7 @@ mod tests {
         assert_eq!(l.center, (300.0, 300.0));
         assert_eq!(l.wheel.origin, 0.0);
         assert_eq!(l.canvas, (600.0, 600.0));
-        assert!(l.houses.is_none());
+        assert!(l.rings[0].houses.is_none());
         let bodies = &l.rings[0].bodies;
         assert_eq!(bodies[0].exact, (46.0, 300.0));
         assert!(bodies[0].glyph.1 < 300.0 && bodies[1].glyph.1 > 300.0);
@@ -435,7 +597,7 @@ mod tests {
         .unwrap();
         let l = layout(&explicit, &NEOREGUL);
         assert_eq!(l.wheel.origin, 47.0);
-        assert!(l.houses.is_none());
+        assert!(l.rings[0].houses.is_none());
         assert_eq!(l.canvas, (600.0, 600.0));
     }
 
@@ -443,7 +605,7 @@ mod tests {
     fn only_exact_axis_matches_replace_cusps_on_both_sides() {
         for (asc, count) in [("0 Gem", 12), ("60.0000000000000000001", 14)] {
             let chart = parse(&format!("{GRID}ASC {asc}")).unwrap();
-            let houses = layout(&chart, &NEOREGUL).houses.unwrap();
+            let houses = layout(&chart, &NEOREGUL).rings.remove(0).houses.unwrap();
             assert_eq!(houses.lines.len(), count);
             assert_eq!(houses.labels.len(), count);
             for name in ["II", "VIII"] {
@@ -467,7 +629,7 @@ mod tests {
             "mc-ic on\nangles off",
         ] {
             let chart = parse(&format!("settings\n{switches}\nend\n{GRID}")).unwrap();
-            let houses = layout(&chart, &NEOREGUL).houses.unwrap();
+            let houses = layout(&chart, &NEOREGUL).rings.remove(0).houses.unwrap();
             let names: Vec<_> = houses.labels.iter().map(|l| l.name).collect();
             assert_eq!(
                 names,
@@ -484,7 +646,7 @@ mod tests {
     fn single_asc_rotates_arrow_and_retains_retrograde_without_labels() {
         let chart = parse("settings\nlabels off\nend\nchart\nASC 90\nMER 12 R").unwrap();
         let l = layout(&chart, &NEOREGUL);
-        let houses = l.houses.unwrap();
+        let houses = l.rings[0].houses.as_ref().unwrap();
         assert_eq!(houses.lines.len(), 2);
         assert!(houses.labels.is_empty());
         let Some(AxisMarker::Arrow { tip, base }) = houses.lines[0].marker else {
@@ -503,7 +665,7 @@ mod tests {
         assert_eq!(l.center, (300.0, 300.0));
         assert_eq!(l.wheel.origin, 259.0);
         assert_eq!(l.view_box, ((-84.0, -84.0), (768.0, 768.0)));
-        let houses = l.houses.unwrap();
+        let houses = l.rings[0].houses.as_ref().unwrap();
         assert_eq!(houses.lines[0].segment, (l.center, (-24.0, 300.0)));
         assert!(matches!(
             houses.lines[2].marker,
@@ -523,6 +685,33 @@ mod tests {
             to,
             l.wheel
                 .point(180.0, bodies[9].placement.longitude.degrees())
+        );
+    }
+}
+
+#[cfg(test)]
+mod several_charts {
+    use super::*;
+    use crate::parse;
+
+    #[test]
+    fn exact_pairs_preserve_first_direction_and_match_reversed_contributors() {
+        let chart = parse("chart as A\nSUN 90\nMAR 0\nend\nchart as B\nSUN 0\nMAR 90\nVEN 90.000000000000000001\nend\naspects A\nSUN -90- MAR\nend\naspects B\nSUN -90- MAR\nSUN -90- VEN\nend").unwrap();
+        let visible = visible_aspects(&chart);
+        assert_eq!(visible.len(), 2);
+        assert_eq!(visible[0].0.from.wheel, 0);
+        assert_eq!(visible[0].1, [3, 3]);
+        assert_eq!(visible[1].1, [2, 2]);
+    }
+
+    #[test]
+    fn distinct_conjunctions_with_one_midpoint_keep_both_dots() {
+        let chart = parse("chart as A\nSUN 359\nMAR 1\nend\nchart as B\nSUN 358\nMAR 2\nend\naspects A\nSUN -0- MAR\nend\naspects B\nSUN -0- MAR\nend").unwrap();
+        let result = layout(&chart, &crate::theme::NEOREGUL);
+        assert_eq!(result.aspects.unwrap().len(), 2);
+        assert_eq!(
+            result.badges.iter().map(|b| b.1).collect::<Vec<_>>(),
+            [0, 1]
         );
     }
 }

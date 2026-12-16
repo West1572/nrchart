@@ -61,9 +61,15 @@ pub(super) fn layout(
     settings: &EffectiveDisplay,
     layout: &WheelLayout,
     theme: &Style,
+    multi: bool,
 ) -> Option<HouseLayout> {
-    let tick = layout.band_outer + TICK_EXTENSION;
-    let marker = layout.band_outer + MARKER_OFFSET;
+    let tick = layout.band_outer + if multi { 12. } else { TICK_EXTENSION };
+    let label_radius = if multi {
+        layout.band_outer + 49.
+    } else {
+        LABEL_RADIUS
+    };
+    let marker = layout.band_outer + if multi { 16. } else { MARKER_OFFSET };
     let mut lines = Vec::new();
     let mut ends = Vec::new();
     let mut positions = Vec::new();
@@ -106,7 +112,7 @@ pub(super) fn layout(
                 )
             };
             lines.push(HouseLine {
-                segment: (at(0.0), at(end)),
+                segment: (at(if multi { layout.aspect } else { 0.0 }), at(end)),
                 stroke: if asc { Stroke::Asc } else { Stroke::Mc },
                 marker: symbol,
             });
@@ -139,9 +145,16 @@ pub(super) fn layout(
     let longitudes: Vec<_> = positions.iter().map(|(_, p)| p.degrees()).collect();
     let labels = positions
         .into_iter()
-        .zip(spread(&longitudes, LABEL_GAP))
+        .zip(spread(
+            &longitudes,
+            if multi {
+                (48.0 / label_radius).to_degrees()
+            } else {
+                LABEL_GAP
+            },
+        ))
         .map(|((name, p), longitude)| {
-            let (x, y) = layout.point(LABEL_RADIUS, longitude);
+            let (x, y) = layout.point(label_radius, longitude);
             Label {
                 name,
                 degree: p.degree_in_sign(),
