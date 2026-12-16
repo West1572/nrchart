@@ -1,0 +1,34 @@
+(* One directive, header, item or end per meaningful line. See §2 for token boundaries. *)
+document = [ settings ] ( short | chart ) [ aspects ] ;
+settings = "settings" { global } "end" ;
+global   = "title" text | "theme" themeName | "canvas" integer
+         | "orient" ( "aries" | "asc" [ id ] ) | display | filter ;
+themeName = "neoregul" | "iris" | "eclipse" | "classic" | "slate" | "ink" ;
+display  = ( "houses" | "angles" | "asc-dsc" | "mc-ic" | "labels" ) ( "on" | "off" ) ;
+short    = "chart" [ text ] { item } ;
+chart    = "chart" [ text ] "as" id { item } "end" ;
+item     = placement | house | ( "ASC" | "MC" ) position
+         | "house-system" text | "node" ( "mean" | "true" )
+         | "lilith" ( "mean" | "osculating" ) ;
+aspects  = "aspects" id { policy | aspect } "end" ;
+policy   = "mode" ( "manual" | "auto" | "off" ) | filter ;
+filter   = "kinds" ( "major" | "all" | kind { kind } )
+         | "orb" ( "all" | kind ) decimal ;
+id       = letter { letter | digit | "_" } ;
+letter   = ? ASCII A through Z or a through z ? ;
+text     = '"' { ? any character except a double quote or line break ? } '"' ;
+placement  = body position [ "R" ] ;
+house      = houseCode position ;
+houseCode  = "H1" | "H2" | "H3" | "H4" | "H5" | "H6"
+           | "H7" | "H8" | "H9" | "H10" | "H11" | "H12" ;
+position   = inSign sign | decimal ;
+inSign     = decimal | integer ":" decimal | integer ":" integer ":" decimal ;
+decimal    = integer [ "." integer ] ;
+integer    = digit { digit } ;
+digit      = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+body       = ? code or name from §4 ? ;
+sign       = ? name or abbreviation from §5 ? ;
+aspect     = body aspectToken body ;
+aspectToken = "-" kind "-" ;  (* one token, no spaces inside *)
+kind       = "CNJ" | "SXT" | "SQR" | "TRI" | "OPP" | "SSX" | "QNX"
+           | "0" | "30" | "60" | "90" | "120" | "150" | "180" ;
