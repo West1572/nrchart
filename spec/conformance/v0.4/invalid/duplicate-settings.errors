@@ -1,0 +1,4 @@
+3:1: duplicate setting 'theme' (first defined on line 2)
+5:1: duplicate setting 'orb 120' (first defined on line 4)
+9:1: duplicate setting 'node' (first defined on line 8)
+12:1: duplicate setting 'mode' (first defined on line 11)

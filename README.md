@@ -2,15 +2,25 @@
 
 **Astrology as Code.** Write a chart in plain text and render it as a standalone SVG, much like a diagram in Mermaid or PlantUML. Use it to keep charts alongside your notes, illustrate articles or add a chart preview to an app. You supply positions from your own calculations or astrology software. NRChart never calculates ephemerides or houses.
 
-| [Cosmogram with aspects](examples/example.nrchart) | [Natal chart with houses](examples/houses.nrchart) | [Minor aspects](examples/minor-aspects.nrchart) |
+[Project home](https://neoregul.com) · [Language specification](spec/v0.4.md) · [Releases](https://github.com/West1572/nrchart/releases)
+
+## Gallery
+
+Compare the same [chart with houses](examples/houses.nrchart) in all six themes.
+
+| NeoRegul (default) | Iris | Eclipse |
 |:---:|:---:|:---:|
-| ![Cosmogram with five aspects](assets/example.svg) | ![House cusps and highlighted axes](assets/houses.svg) | ![Semi-sextile and quincunx](assets/minor-aspects.svg) |
+| ![NeoRegul](assets/houses.svg) | ![Iris](assets/houses-iris.svg) | ![Eclipse](assets/houses-eclipse.svg) |
+| **Classic** | **Slate** | **Ink** |
+| ![Classic](assets/houses-classic.svg) | ![Slate](assets/houses-slate.svg) | ![Ink](assets/houses-ink.svg) |
 
 <!-- Regenerate from the repository root:
-cargo run -p nrchart-cli -- render examples/example.nrchart -o assets/example.svg
-cargo run -p nrchart-cli -- render examples/positions.nrchart -o assets/positions.svg
-cargo run -p nrchart-cli -- render examples/houses.nrchart -o assets/houses.svg
-cargo run -p nrchart-cli -- render examples/minor-aspects.nrchart -o assets/minor-aspects.svg
+for name in example positions houses minor-aspects; do
+  cargo run -p nrchart-cli -- render examples/$name.nrchart -o assets/$name.svg
+done
+for theme in iris eclipse classic slate ink; do
+  cargo run -p nrchart-cli -- render examples/houses.nrchart --theme $theme -o assets/houses-$theme.svg
+done
 -->
 
 ## Quick start
@@ -19,11 +29,7 @@ Download a CLI archive for your platform from [GitHub Releases](https://github.c
 
 For a browser app, unpack the wasm release ZIP and serve its npm package (`pkg/`) over HTTP alongside your [JavaScript module](#javascript-api). To try the [local demo](crates/nrchart-wasm/demo/index.html) from a checkout, run `wasm-pack build crates/nrchart-wasm --release --target web --out-dir pkg` at the repository root, then `python3 -m http.server --directory crates/nrchart-wasm`. Open <http://localhost:8000/demo/>.
 
-## What's new in v0.3
-
-[NRChart v0.3](spec/v0.3.md) adds [house cusps](spec/v0.3.md#32-houses) and axes, two minor aspects and glyphs on aspect lines. Declared aspects now have to fall within their allowed orbs. Try **Houses**, **Cosmogram** or **Minor aspects** in the [local demo](crates/nrchart-wasm/demo/index.html). For the previous release, see [v0.2](spec/v0.2.md). Follow the [milestones](https://github.com/West1572/nrchart/milestones) for upcoming work.
-
-## Language guide
+## Language guide for v0.4
 
 ### A complete cosmogram
 
@@ -44,11 +50,11 @@ chart "Example"
   Pluto    265.67
 
 aspects A
-  LUN -OPP- MER
-  MER -SQR- MAR
-  MAR -SXT- URA
-  SUN -TRI- PLU
-  VEN -TRI- NEP
+  LUN -180- MER
+  MER -90- MAR
+  MAR -60- URA
+  SUN -120- PLU
+  VEN -120- NEP
 end
 ```
 
@@ -56,7 +62,9 @@ end
 
 ### Header, comments and positions
 
-Start with `chart`. On its own it renders an empty wheel. An optional double-quoted title becomes the SVG `<title>` for accessibility and stays off the drawing. Use one declaration per line. Blank lines and indentation are optional. A comment starts with `%%` outside the title and ends at the line break.
+A document contains optional `settings`, one `chart` and an optional `aspects` layer, in that order. The short form `chart` has the implicit ID `A` and ends at the layer or end of file. A chart can be empty. Its optional quoted title goes into SVG `<title>` and stays off the drawing.
+
+Use one declaration per line. Blank lines and indentation are optional. A comment starts with `%%` outside quoted text and ends at the line break.
 
 ```nrchart
 %% Positions from a chart calculator
@@ -88,6 +96,42 @@ Use codes and names interchangeably. Keywords, names, codes and `R` ignore case.
 | JUP | Jupiter | SND | SouthNode |
 | | | LIL | Lilith |
 
+### Settings and named charts
+
+Use the full form to give a chart a local ID. Close it with `end` before the aspect layer. IDs start with an ASCII letter and may contain letters, digits and underscores. They ignore case and exclude reserved keywords.
+
+```nrchart
+settings
+  title "Evening sky"
+  canvas 900
+  orient asc Sky
+  angles off
+  asc-dsc on
+  kinds major
+  orb all 6
+end
+
+chart "Positions" as Sky
+  ASC 17 Leo
+  MC 5 Tau
+  node true
+  lilith mean
+  SUN 10
+  LUN 134
+  VEN 40
+end
+
+aspects Sky
+  mode auto
+  kinds 30 120
+  orb 120 4.5
+end
+```
+
+The settings title overrides the chart title. A positive integer `canvas` sets the square SVG size in pixels. Omit it for automatic sizing. Each setting may appear once per scope, with a separate key for each orb target.
+
+All display switches default to `on`. Use `houses off` to hide the grid, or `angles off` to hide both axes. Individual `asc-dsc` and `mc-ic` switches override `angles` in either order. Here only the Ascendant axis is visible. Use `labels off` to hide degrees, minutes and axis and cusp text while keeping glyphs, markers and retrograde indicators. Visibility leaves validation and rotation unchanged.
+
 ### Houses and axes
 
 Add six cusps in order from H1 through H6, once each, or omit them all. Use either position format without `R`. Body and angle lines may appear between cusps.
@@ -95,6 +139,10 @@ Add six cusps in order from H1 through H6, once each, or omit them all. Use eith
 Starting at H1, the cusps must make exactly one counterclockwise turn, with a positive gap between neighbours including H12 and H1. In this example the longitude wraps through 0° between H3 and H4. NRChart derives H7 through H12 by adding 180° to each supplied cusp. It ignores supplied opposite values.
 
 ```nrchart
+settings
+  orient asc
+end
+
 chart "Natal chart with houses"
   H1 259
   H2 313
@@ -115,23 +163,34 @@ chart "Natal chart with houses"
   PLU 29:59 Taurus
 
 aspects A
-  SUN -CNJ- MER
-  LUN -SQR- PLU
-  SUN -TRI- SAT
-  MAR -OPP- PLU
-  MAR -SXT- URA
+  SUN -0- MER
+  LUN -90- PLU
+  SUN -120- SAT
+  MAR -180- PLU
+  MAR -60- URA
 end
 ```
 
 ![Natal chart with Ascendant on the left and Midheaven marked by a circle](assets/houses.svg)
 
-The wheel rotates to put H1 at nine o’clock. The red Asc–Dsc axis runs from H1 to H7 with an arrow at the Ascendant. The blue MC–IC axis runs from H10 to H4 with a circle at the Midheaven. Superscripts show whole degrees within the sign.
+By default (`orient aries`), 0° Aries stays on the left even with houses. Here `orient asc` puts the Ascendant on the left. The optional ID selects the chart. This rotation requires an explicit ASC or H1.
+
+The Asc–Dsc arrow defaults to H1 and the MC–IC circle to H10. Set either angle independently with a position such as `ASC 17 Leo` or `MC 5 Tau`, even without houses. Explicit angles leave the cusps in place. Opposite endpoints are 180° away.
+
+Add optional labels inside the chart with `house-system "Whole Sign"`, `node mean` or `node true`, and `lilith mean` or `lilith osculating`. They appear only in the SVG `<desc>`. Supply the actual positions separately, including any numeric Lilith placement.
 
 ### Aspects and orbs
 
-Declare manual aspects inside an `aspects A` block closed by `end`. Put spaces around the operator and none inside it. A code and its angle are equivalent, so `Sun -SQR- Moon` means the same as `Sun -90- Moon`. Both bodies must be distinct and placed in the chart. Declare each pair only once in either order.
+Omit the layer for no aspects. A layer applies its policies to every line, regardless of order.
 
-| Aspect | Code | Angle | Orb | Colour |
+- `mode manual` (default) validates all pairs and draws selected kinds in source order. `mode off` still validates them and hides the layer.
+- `mode auto` takes no manual lines. It checks each pair of placed bodies, choosing the closest allowed angle within orb and the smaller angle on a tie. Axes and cusps never participate.
+- `kinds all` (default), `kinds major` or a list such as `kinds 0 90 120` selects which aspects to draw. The layer list replaces the global selection.
+- Orbs range from 0 to 15 degrees inclusive. For each kind, start with the table default, then apply global `orb all`, global kind, layer `orb all` and layer kind in that order. In the named example, the trine allows 4.5° and the semi-sextile allows 6°.
+
+Declare manual aspects inside an `aspects A` block closed by `end`. Put spaces around the operator and none inside it. For example, `Sun -90- Moon` declares a square. Both bodies must be distinct and placed in the chart. Declare each pair only once in either order.
+
+| Aspect | Code | Angle | Orb | Default theme |
 |---|---|---:|---:|---|
 | Conjunction | CNJ | 0° | ±10° | Green dot |
 | Sextile | SXT | 60° | ±10° | Green |
@@ -141,7 +200,7 @@ Declare manual aspects inside an `aspects A` block closed by `end`. Put spaces a
 | Semi-sextile | SSX | 30° | ±3° | Violet |
 | Quincunx (inconjunct) | QNX | 150° | ±3° | Violet |
 
-The orb is the maximum difference between the shorter angular separation and the listed angle. The five major aspects allow 10° either way. The two minor aspects allow 3°. Here the Sun and Moon are 33° apart across 0° Aries, exactly at the semi-sextile limit.
+The orb is the maximum difference between the shorter angular separation and the listed angle. By default the five major aspects allow 10° either way. The two minor aspects allow 3°. Here the Sun and Moon are 33° apart across 0° Aries, exactly at the semi-sextile limit.
 
 ```nrchart
 chart "Minor aspects"
@@ -149,7 +208,7 @@ chart "Minor aspects"
   Moon 31
   Venus 148
 aspects A
-  Sun -SSX- Moon
+  Sun -30- Moon
   Sun -150- Venus
 end
 ```
@@ -181,6 +240,14 @@ The CLI reports errors on stderr as `file:line:column: error: message`. Lines an
 | 2 | `Sun 23:15` | 10 | `expected sign` |
 | 3 | `Moon 360` | 6 | `longitude 360 is out of range [0, 360)` |
 | 4 | `H1 15 Ari R` | 11 | `a house cusp cannot be retrograde` |
+
+## Migrating from v0.3
+
+1. Replace the `natal` header with `chart` and keep the quoted title and placements.
+2. Move inline aspects below the chart into `aspects A` and close the layer with `end`. For a named chart, close the chart first and use its ID in place of `A`.
+3. Keep H1–H6 in order and remove H7–H12. Their positions are derived even if supplied.
+4. To keep the Ascendant on the left, add the `settings` block from the houses example. Without an explicit ASC, this uses H1.
+5. Regenerate saved images. The centre logo is gone and aspect glyphs can shift to avoid collisions.
 
 ## CLI reference
 
@@ -228,4 +295,4 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ## Trademarks
 
-"NeoRegul" and the NeoRegul logo (lion and sun) are trademarks of their owner. They are not covered by the MIT or Apache-2.0 licence and may not be used, copied or modified without written permission.
+"NeoRegul" is a trademark of its owner. The name is outside the MIT and Apache-2.0 licences and may not be used, copied or modified without written permission.

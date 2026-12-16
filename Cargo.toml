@@ -13,6 +13,7 @@ version = "0.3.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["The NRChart Authors"]
+homepage = "https://neoregul.com"
 repository = "https://github.com/West1572/nrchart"
 keywords = ["astrology", "natal-chart", "svg", "dsl", "diagram"]
 categories = ["visualization", "rendering", "parser-implementations"]

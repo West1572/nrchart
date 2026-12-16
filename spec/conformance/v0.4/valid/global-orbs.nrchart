@@ -1,0 +1,12 @@
+settings
+orb 30 3
+orb all 0
+kinds 30 60
+end
+chart
+SUN 0
+LUN 33
+VEN 61
+aspects A
+mode auto
+end

@@ -13,7 +13,7 @@ In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:800
     body { font: 1rem system-ui, sans-serif; margin: 2rem auto; padding: 0 1rem; max-width: 98rem; }
     main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 2rem; }
     label { display: block; margin-bottom: .5rem; }
-    .presets { display: flex; align-items: baseline; gap: .5rem; margin-bottom: 1rem; }
+    .presets { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; margin-bottom: 1rem; }
     .presets label { margin: 0; }
     select, button { font: inherit; padding: .25rem .5rem; }
     textarea { box-sizing: border-box; width: 100%; min-height: 18rem; padding: .75rem; font: 1rem monospace; }
@@ -30,7 +30,18 @@ In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:800
         <select id="preset">
           <option value="houses">Houses</option>
           <option value="cosmogram">Cosmogram</option>
+          <option value="auto">Auto aspects</option>
+          <option value="whole">Whole Sign</option>
           <option value="minor">Minor aspects</option>
+        </select>
+        <label for="theme">Theme</label>
+        <select id="theme">
+          <option value="neoregul">NeoRegul</option>
+          <option value="iris">Iris</option>
+          <option value="eclipse">Eclipse</option>
+          <option value="classic">Classic</option>
+          <option value="slate">Slate</option>
+          <option value="ink">Ink</option>
         </select>
         <button id="reset" type="button">Reset</button>
       </div>
@@ -40,11 +51,16 @@ In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:800
     </div>
     <div id="preview"></div>
   </main>
+  <footer><small><a href="https://neoregul.com">NeoRegul</a></small></footer>
   <script type="module">
     import init, { render } from '../pkg/nrchart_wasm.js';
 
     const presets = {
-      houses: `chart "Natal chart with houses"
+      houses: `settings
+  orient asc
+end
+
+chart "Natal chart with houses"
   H1 259
   H2 313
   H3 341
@@ -64,11 +80,11 @@ In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:800
   PLU 29:59 Taurus
 
 aspects A
-  SUN -CNJ- MER
-  LUN -SQR- PLU
-  SUN -TRI- SAT
-  MAR -OPP- PLU
-  MAR -SXT- URA
+  SUN -0- MER
+  LUN -90- PLU
+  SUN -120- SAT
+  MAR -180- PLU
+  MAR -60- URA
 end
 `,
       cosmogram: `chart "Example"
@@ -87,10 +103,42 @@ end
   Lilith      4:02 Gem
 
 aspects A
-  SUN -CNJ- MER
+  SUN -0- MER
   Moon -90- LIL
-  SUN -TRI- SAT
+  SUN -120- SAT
   MAR -180- PLU
+end
+`,
+      auto: `chart "Automatic aspects" as Sky
+  SUN 10
+  LUN 130
+  MER 12 R
+  VEN 41
+  MAR 100
+  JUP 192
+end
+
+aspects Sky
+  mode auto
+  kinds major
+  orb all 5
+end
+`,
+      whole: `chart "Whole Sign"
+  house-system "Whole Sign"
+  ASC 17:20 Leo
+  MC 5:10 Tau
+  H1 0 Leo
+  H2 0 Vir
+  H3 0 Lib
+  H4 0 Sco
+  H5 0 Sag
+  H6 0 Cap
+  SUN 10
+  LUN 130
+
+aspects A
+  SUN -120- LUN
 end
 `,
       minor: `chart "Minor aspects"
@@ -98,12 +146,13 @@ end
   Moon 31
   Venus 148
 aspects A
-  Sun -SSX- Moon
+  Sun -30- Moon
   Sun -150- Venus
 end
 `,
     };
     const storageKey = 'nrchart.demo.draft';
+    const theme = document.querySelector('#theme');
     const preset = document.querySelector('#preset');
     const source = document.querySelector('#source');
     const preview = document.querySelector('#preview');
@@ -118,6 +167,9 @@ end
       if (typeof draft?.source === 'string' && Object.hasOwn(presets, draft.preset)) {
         preset.value = draft.preset;
         source.value = draft.source;
+        if ([...theme.options].some(option => option.value === draft.theme)) {
+          theme.value = draft.theme;
+        }
       }
     } catch {
       // Keep the default when storage is unavailable or the draft is corrupt.
@@ -125,7 +177,7 @@ end
 
     function saveDraft() {
       try {
-        localStorage.setItem(storageKey, JSON.stringify({ preset: preset.value, source: source.value }));
+        localStorage.setItem(storageKey, JSON.stringify({ preset: preset.value, theme: theme.value, source: source.value }));
       } catch {
         // Editing and rendering still work with storage disabled.
       }
@@ -137,13 +189,14 @@ end
     }
 
     source.addEventListener('input', saveDraft);
+    theme.addEventListener('change', saveDraft);
     preset.addEventListener('change', loadPreset);
     document.querySelector('#reset').addEventListener('click', loadPreset);
 
     function updatePreview() {
       diagnostics.replaceChildren();
       try {
-        const svg = render(source.value);
+        const svg = render(source.value, { theme: theme.value });
         image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
         preview.replaceChildren(image);
       } catch (error) {
@@ -166,6 +219,7 @@ end
     try {
       await init();
       source.addEventListener('input', updatePreview);
+      theme.addEventListener('change', updatePreview);
       updatePreview();
     } catch (error) {
       diagnostics.textContent = error.message;

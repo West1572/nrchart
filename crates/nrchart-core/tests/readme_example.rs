@@ -11,17 +11,41 @@ fn readme_gallery_matches_rendered_sources() {
             images.insert(name);
         }
     }
+    for theme in ["iris", "eclipse", "classic", "slate", "ink"] {
+        assert!(images.contains(format!("houses-{theme}").as_str()));
+    }
+    assert!(images.contains("houses"));
     assert!(images.contains("example"));
     for name in images {
-        let input = format!("examples/{name}.nrchart");
+        let theme = name.strip_prefix("houses-");
+        let chart = if theme.is_some() { "houses" } else { name };
+        let input = format!("examples/{chart}.nrchart");
         let output = format!("assets/{name}.svg");
         let source = fs::read_to_string(root.join(&input)).unwrap();
         let expected = fs::read(root.join(&output)).unwrap();
-        let actual = nrchart_core::render(&source).expect("gallery source must render");
+        let options = nrchart_core::RenderOptions {
+            theme: theme.map(str::to_owned),
+        };
+        let actual = nrchart_core::render_with_options(&source, &options)
+            .expect("gallery source must render");
+        let flag = theme.map_or_else(String::new, |t| format!(" --theme {t}"));
         assert!(
             actual.as_bytes() == expected,
-            "regenerate with cargo run -p nrchart-cli -- render {input} -o {output}"
+            "regenerate with cargo run -p nrchart-cli -- render {input}{flag} -o {output}"
         );
+    }
+}
+
+#[test]
+fn every_example_renders() {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    for entry in fs::read_dir(examples).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|ext| ext == "nrchart") {
+            let source = fs::read_to_string(&path).unwrap();
+            nrchart_core::render(&source)
+                .unwrap_or_else(|errors| panic!("{}: {errors:?}", path.display()));
+        }
     }
 }
 

@@ -1,0 +1,5 @@
+2:7: unknown aspect kind '45'
+3:9: orb must be between 0 and 15 degrees inclusive
+7:6: expected 'manual', 'auto' or 'off'
+8:11: duplicate aspect kind '120'
+9:8: orb must be between 0 and 15 degrees inclusive

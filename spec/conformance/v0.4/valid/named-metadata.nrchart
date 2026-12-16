@@ -1,0 +1,17 @@
+settings
+title "A & B"
+canvas 900
+orient asc x_1
+end
+chart "Fallback" as X_1
+node true
+ASC 17 Leo
+lilith mean
+Lilith 15
+house-system "Whole & Equal"
+Moon 135
+end
+aspects X_1
+mode manual
+Lilith -120- Moon
+end
