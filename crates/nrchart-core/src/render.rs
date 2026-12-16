@@ -31,14 +31,35 @@ pub fn render_with_options(
 }
 
 /// Renders a chart as a standalone SVG using its document theme.
+/// Settings and wheel titles, and layer declarations, take precedence over
+/// the parse-time snapshots in `Chart::title` and `Chart::aspects`.
 ///
 /// Requires exactly one wheel (which may be empty), at most one placement
-/// per body and two resolved endpoints for each aspect. Structural errors
-/// without a source location are reported at line 1, column 1.
+/// per body and two resolved endpoints for each aspect. Invalid settings and
+/// layer wheel indices have no source location (line 0, column 0).
 pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
     let style = theme::resolve(chart.settings.theme.as_deref())
         .map_err(|message| vec![Diagnostic::new(0, 0, message)])?;
-    render_styled(chart, style)
+    let model_error = |message| vec![Diagnostic::new(0, 0, message)];
+    if let Some(value) = &chart.settings.canvas {
+        crate::parser::validate_canvas(value).map_err(model_error)?;
+    }
+    for layer in &chart.layers {
+        if layer.wheels.iter().any(|&i| i >= chart.wheels.len()) {
+            return Err(model_error("unknown aspect layer wheel"));
+        }
+    }
+    // The exact resolver expects validated decimal strings, including after edits.
+    for filter in
+        std::iter::once(&chart.settings.filter).chain(chart.layers.iter().map(|l| &l.filter))
+    {
+        for value in filter.all.iter().chain(filter.orbs.values()) {
+            crate::parser::validate_orb_value(value).map_err(model_error)?;
+        }
+    }
+    let mut current = chart.clone();
+    current.aspects = crate::aspects::resolve(chart);
+    render_styled(&current, style)
 }
 
 fn render_styled(chart: &Chart, theme: &Style) -> Result<String, Vec<Diagnostic>> {
@@ -190,10 +211,24 @@ fn write_aspects(
         writeln!(svg, r#"<g mask="url(#aspect-gaps)">"#)?;
     }
 
+    // Preserve paint order for unaffected dots. Only strokes may disappear
+    // under a gap, so defer intersecting dots until after the gaps and glyphs.
+    let mut foreground = Vec::new();
+    let mut paint_dot = |svg: &mut String, p: (f64, f64), radius: f64, color: &'static str| {
+        if items.iter().any(|item| {
+            matches!(item, AspectLayout::Chord { glyph, .. }
+            if (glyph.0-p.0).hypot(glyph.1-p.1) < theme.gap_radius + radius)
+        }) {
+            foreground.push((p, radius, color));
+            Ok(())
+        } else {
+            dot(svg, p, radius, color)
+        }
+    };
     for &item in items {
         let (kind, from, to) = match item {
             AspectLayout::Conjunction(position) => {
-                dot(
+                paint_dot(
                     svg,
                     position,
                     theme.conjunction_radius,
@@ -217,8 +252,8 @@ fn write_aspects(
             write!(svg, r#" stroke-dasharray="{dash}""#)?;
         }
         writeln!(svg, "/>")?;
-        dot(svg, from, theme.endpoint_radius, color)?;
-        dot(svg, to, theme.endpoint_radius, color)?;
+        paint_dot(svg, from, theme.endpoint_radius, color)?;
+        paint_dot(svg, to, theme.endpoint_radius, color)?;
     }
     let size = Number(mask_size);
     let gap_color = if mask_gaps {
@@ -256,6 +291,9 @@ fn write_aspects(
             Number(theme.aspect_scale),
             Number(theme.aspect_glyph_width / theme.aspect_scale)
         )?;
+    }
+    for (p, radius, color) in foreground {
+        dot(svg, p, radius, color)?;
     }
     writeln!(svg, "</g>")
 }
@@ -699,11 +737,80 @@ mod tests {
     #[test]
     fn omitting_aspects_preserves_every_other_byte() {
         let mut chart = parse(EXAMPLE).unwrap();
-        chart.aspects.clear();
+        chart.layers.clear();
         let reference = include_str!("../../../assets/example.svg");
         let (before, group) = reference.split_once("<g id=\"aspects\"").unwrap();
         let (_, after) = group.split_once("</g>\n").unwrap();
         assert_eq!(render_chart(&chart).unwrap(), format!("{before}{after}"));
+    }
+
+    #[test]
+    fn conjunction_paints_above_overlapping_gap_and_glyph() {
+        for axis in ["", "ASC 90\n"] {
+            let svg = render(&format!("chart\n{axis}SUN 0\nLUN 15\nMER 7.5\nVEN 7.5\naspects A\norb all 15\nSUN -30- LUN\nMER -0- VEN\nend")).unwrap();
+            let group = svg.split_once("<g id=\"aspects\"").unwrap().1;
+            let dot = group
+                .find(r#"<circle cx="121.54" cy="323.49" r="3.5""#)
+                .unwrap();
+            assert!(group.find(r#"translate(123.07 323.29)"#).unwrap() < dot);
+            assert!(group.find(r#"cx="123.07" cy="323.29" r="10""#).unwrap() < dot);
+            if !axis.is_empty() {
+                assert!(group.find("</mask>").unwrap() < dot);
+            }
+        }
+    }
+
+    fn assert_model_error(chart: &Chart, message: &str) {
+        let errors = render_chart(chart).unwrap_err();
+        assert_eq!(errors, [Diagnostic::new(0, 0, message)]);
+        assert_eq!(errors[0].to_string(), message);
+    }
+
+    #[test]
+    fn model_canvas_requires_positive_ascii_integer() {
+        let mut chart = parse("chart").unwrap();
+        for invalid in ["600\" data-extra=\"yes", "", "000", "-1", "1.5", "６"] {
+            chart.settings.canvas = Some(invalid.into());
+            assert_model_error(&chart, "canvas must be a positive integer");
+        }
+        chart.settings.canvas = Some("900".into());
+        assert!(render_chart(&chart)
+            .unwrap()
+            .contains(r#"width="900" height="900""#));
+    }
+
+    #[test]
+    fn replacing_derived_axis_updates_both_cusp_coincidences() {
+        let source = "chart\nH1 0\nH2 30\nH3 60\nH4 90\nH5 120\nH6 150";
+        let mut chart = parse(source).unwrap();
+        let asc = chart.wheels[0].asc.as_mut().unwrap();
+        asc.set_longitude(crate::Longitude::from_degrees(30.).unwrap());
+        assert!(!asc.derived);
+        assert_eq!(
+            render_chart(&chart).unwrap(),
+            render(&format!("{source}\nASC 30")).unwrap()
+        );
+    }
+
+    #[test]
+    fn model_edits_override_parse_snapshots() {
+        let mut chart = parse("settings\ntitle \"Old\"\nend\nchart \"Fallback\"\nSUN 0\nMAR 90\naspects A\nSUN -90- MAR\nend").unwrap();
+        chart.settings.title = Some("New".into());
+        chart.layers[0].mode = Some(crate::Mode::Off);
+        let svg = render_chart(&chart).unwrap();
+        assert!(svg.contains("<title>New</title>"));
+        assert!(!svg.contains("<g id=\"aspects\""));
+        chart.settings.title = None;
+        assert!(render_chart(&chart)
+            .unwrap()
+            .contains("<title>Fallback</title>"));
+        chart.layers[0].mode = Some(crate::Mode::Auto);
+        chart.layers[0].lines.clear();
+        chart.layers[0].filter.all = Some("invalid".into());
+        assert_model_error(&chart, "orb must be between 0 and 15 degrees inclusive");
+        chart.layers[0].filter.all = None;
+        chart.layers[0].wheels = [0, 1];
+        assert_model_error(&chart, "unknown aspect layer wheel");
     }
 
     #[test]
@@ -722,9 +829,9 @@ mod tests {
         wheel.placements.push(wheel.placements[0].clone());
         assert!(render_chart(&chart).is_err());
         chart.wheels[0].placements.pop();
-        chart.aspects[0].from.wheel = 1;
+        chart.layers[0].lines[0].from.wheel = 1;
         assert!(render_chart(&chart).is_err());
-        chart.aspects[0].from.wheel = 0;
+        chart.layers[0].lines[0].from.wheel = 0;
         chart.wheels[0].placements.pop();
         assert_eq!(render_chart(&chart).unwrap_err()[0].line, 5);
     }
@@ -750,11 +857,9 @@ mod tests {
 
     #[test]
     fn title_escapes_xml_metacharacters() {
-        let svg = render_chart(&Chart {
-            title: Some("<A & B> \"C's\"".into()),
-            ..parse("chart").unwrap()
-        })
-        .unwrap();
+        let mut chart = parse("chart").unwrap();
+        chart.settings.title = Some("<A & B> \"C's\"".into());
+        let svg = render_chart(&chart).unwrap();
         assert_well_formed(&svg);
         assert!(svg.contains("<title>&lt;A &amp; B&gt; &quot;C&apos;s&quot;</title>"));
         assert!(render("chart \"Parsed title\"")

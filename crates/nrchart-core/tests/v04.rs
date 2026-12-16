@@ -170,7 +170,7 @@ fn houses_and_angles() {
         );
     }
     assert!(wheel.asc.as_ref().unwrap().derived);
-    assert_eq!(wheel.mc.as_ref().unwrap().longitude, h.cusp(10).unwrap());
+    assert_eq!(wheel.mc.as_ref().unwrap().longitude(), h.cusp(10).unwrap());
     assert_eq!(
         chart,
         parse(&format!("{GRID}\nH12 0\nH9 359\nH7 1\nH7 2")).unwrap()

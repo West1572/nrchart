@@ -1,6 +1,7 @@
 //! Unrounded chart geometry in viewBox coordinates.
 use crate::geometry::{
-    point, spread, WheelLayout, MIN_GAP, TICK_LENGTH_10_DEG, TICK_LENGTH_1_DEG, TICK_LENGTH_5_DEG,
+    point, spread_by, WheelLayout, MIN_GAP, TICK_LENGTH_10_DEG, TICK_LENGTH_1_DEG,
+    TICK_LENGTH_5_DEG,
 };
 
 use crate::{theme::Style, AspectKind, BodyRef, Chart, Placement, Sign};
@@ -107,13 +108,20 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
     let rings = chart
         .wheels
         .first()
-        .map(|w| Ring::new(&w.placements, &wheel, chart.settings.labels.unwrap_or(true)))
+        .map(|w| Ring::new(w, &wheel, chart.settings.labels.unwrap_or(true)))
         .into_iter()
         .collect();
     let aspects =
         (!chart.aspects.is_empty()).then(|| aspects(chart, &wheel, houses.as_ref(), theme));
     Layout {
-        title: chart.title.as_deref(),
+        title: chart
+            .settings
+            .title
+            .as_deref()
+            .or(match chart.wheels.as_slice() {
+                [wheel] => wheel.title.as_deref(),
+                _ => None,
+            }),
         canvas: (size, size),
         view_box: ((-padding, -padding), (size, size)),
         center,
@@ -134,14 +142,17 @@ impl WheelLayout {
 }
 
 impl<'a> Ring<'a> {
-    fn new(placements: &'a [Placement], wheel: &WheelLayout, labels: bool) -> Self {
+    fn new(source: &'a crate::Wheel, wheel: &WheelLayout, labels: bool) -> Self {
+        let placements = &source.placements;
         let mut ring = Self {
             glyph_radius: wheel.planet_glyph,
             label_radius: wheel.label,
             bodies: Vec::with_capacity(placements.len()),
         };
         let exact: Vec<_> = placements.iter().map(|p| p.longitude.degrees()).collect();
-        for (placement, display) in placements.iter().zip(spread(&exact, MIN_GAP)) {
+        let position = |i: usize| &source.positions[placements[i].body as usize];
+        let displays = spread_by(&exact, MIN_GAP, |a, b| position(a).cmp(position(b)));
+        for (placement, display) in placements.iter().zip(displays) {
             let (x, y) = wheel.point(ring.label_radius, display);
             ring.bodies.push(BodyLayout {
                 placement,
@@ -310,6 +321,17 @@ fn aspect_position(
 mod tests {
     use super::*;
     use crate::{parse, theme::NEOREGUL};
+
+    #[test]
+    fn spreading_breaks_float_ties_by_source_angle_then_input_order() {
+        for (sun, later) in [("10.00000000000000001", true), ("10.0", false)] {
+            let chart = parse(&format!("chart\nSUN {sun}\nLUN 10")).unwrap();
+            let l = layout(&chart, &NEOREGUL);
+            let bodies = &l.rings[0].bodies;
+            assert_eq!(bodies[0].exact, bodies[1].exact);
+            assert_eq!(bodies[0].glyph.1 > bodies[1].glyph.1, later);
+        }
+    }
 
     #[test]
     fn nearest_clear_gap_prefers_first_endpoint_and_allows_tangency() {
