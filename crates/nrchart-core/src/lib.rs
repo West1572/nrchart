@@ -8,6 +8,7 @@
 #![warn(missing_docs)]
 
 mod diagnostic;
+mod exact;
 #[doc(hidden)]
 pub mod glyphs;
 mod logo;

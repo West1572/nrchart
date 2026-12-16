@@ -19,6 +19,10 @@
 
 mod houses;
 
+use crate::exact::Angle;
+
+type Bodies = [Option<(usize, Angle)>; Body::ALL.len()];
+
 use crate::{
     Aspect, AspectKind, Body, BodyRef, Chart, Diagnostic, Longitude, Placement, Sign, Wheel,
 };
@@ -34,7 +38,7 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
     let mut pending = Vec::new();
     let mut diagnostics = Vec::new();
     let mut first_meaningful_line = true;
-    let mut body_lines = [None; Body::ALL.len()];
+    let mut bodies: Bodies = Default::default();
 
     for (index, line) in source.lines().enumerate() {
         let mut line = Line {
@@ -74,7 +78,7 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
                     operator.text
                 ),
             );
-        } else if let Some(placement) = line.placement(first, second, &mut body_lines) {
+        } else if let Some(placement) = line.placement(first, second, &mut bodies) {
             chart.wheels[0].placements.push(placement);
         }
     }
@@ -90,7 +94,7 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
             rest,
             diagnostics: &mut diagnostics,
         };
-        if let Some(aspect) = line.aspect(first, operator, &body_lines, &chart) {
+        if let Some(aspect) = line.aspect(first, operator, &bodies, &chart) {
             chart.aspects.push(aspect);
         }
     }
@@ -184,16 +188,12 @@ impl<'a> Line<'a, '_> {
         Some(title.to_owned())
     }
 
-    fn endpoint(
-        &mut self,
-        token: Token<'_>,
-        body_lines: &[Option<usize>; Body::ALL.len()],
-    ) -> Option<BodyRef> {
+    fn endpoint(&mut self, token: Token<'_>, bodies: &Bodies) -> Option<BodyRef> {
         let Some(body) = Body::from_name(token.text) else {
             self.error(token.column, format!("unknown body '{}'", token.text));
             return None;
         };
-        if body_lines[body as usize].is_none() {
+        if bodies[body as usize].is_none() {
             self.error(
                 token.column,
                 format!("aspect refers to '{}', which is not placed", token.text),
@@ -206,7 +206,7 @@ impl<'a> Line<'a, '_> {
         &mut self,
         first: Token<'_>,
         operator: Token<'_>,
-        body_lines: &[Option<usize>; Body::ALL.len()],
+        bodies: &Bodies,
         chart: &Chart,
     ) -> Option<Aspect> {
         let errors_before = self.diagnostics.len();
@@ -214,7 +214,7 @@ impl<'a> Line<'a, '_> {
         if let Some(extra) = self.next_token() {
             self.trailing(extra, "aspect");
         }
-        let from = self.endpoint(first, body_lines);
+        let from = self.endpoint(first, bodies);
         let value = &operator.text[1..operator.text.len() - 1];
         let kind = if ascii_digits(value) {
             let kind = value
@@ -240,7 +240,7 @@ impl<'a> Line<'a, '_> {
             self.error(operator.end_column(), "expected body");
             return None;
         };
-        let to = self.endpoint(last, body_lines)?;
+        let to = self.endpoint(last, bodies)?;
         let from = from?;
         if from == to {
             self.error(
@@ -274,20 +274,19 @@ impl<'a> Line<'a, '_> {
             .iter()
             .any(|error| error.line == self.number)
         {
-            let longitude = |reference: BodyRef| {
-                chart.wheels[reference.wheel]
-                    .placements
-                    .iter()
-                    .find(|p| p.body == reference.body)
-                    .expect("resolved aspect endpoint")
-                    .longitude
-                    .degrees()
-            };
-            let d = (longitude(from) - longitude(to)).abs();
-            let separation = d.min(360.0 - d);
-            // Allow for rounding when subtracting fractional longitudes at the inclusive limit.
-            const ORB_EPSILON_DEGREES: f64 = 1e-9;
-            if (separation - f64::from(kind.angle())).abs() > kind.orb() + ORB_EPSILON_DEGREES {
+            let exact = |reference: BodyRef| &bodies[reference.body as usize].as_ref().unwrap().1;
+            if !exact(from).within_orb(exact(to), kind.angle(), kind.orb() as u16) {
+                let longitude = |reference: BodyRef| {
+                    chart.wheels[reference.wheel]
+                        .placements
+                        .iter()
+                        .find(|p| p.body == reference.body)
+                        .expect("resolved aspect endpoint")
+                        .longitude
+                        .degrees()
+                };
+                let d = (longitude(from) - longitude(to)).abs();
+                let separation = d.min(360.0 - d);
                 let degrees = format!("{separation:.2}");
                 self.error(
                     operator.column,
@@ -315,12 +314,12 @@ impl<'a> Line<'a, '_> {
         &mut self,
         first: Token<'a>,
         position: Option<Token<'a>>,
-        body_lines: &mut [Option<usize>; Body::ALL.len()],
+        bodies: &mut Bodies,
     ) -> Option<Placement> {
         let before = self.diagnostics.len();
         let body = Body::from_name(first.text);
         if let Some(body) = body {
-            if let Some(first_line) = body_lines[body as usize] {
+            if let Some((first_line, _)) = &bodies[body as usize] {
                 self.error(
                     first.column,
                     format!(
@@ -333,12 +332,12 @@ impl<'a> Line<'a, '_> {
             self.error(first.column, format!("unknown body '{}'", first.text));
         }
 
-        let (longitude, retrograde) = self.position(first, position)?;
+        let ((longitude, exact), retrograde) = self.position(first, position)?;
         if self.diagnostics.len() != before {
             return None;
         }
         let body = body?;
-        body_lines[body as usize] = Some(self.number);
+        bodies[body as usize] = Some((self.number, exact));
         Some(Placement {
             body,
             longitude,
@@ -350,7 +349,7 @@ impl<'a> Line<'a, '_> {
         &mut self,
         first: Token<'a>,
         position: Option<Token<'a>>,
-    ) -> Option<(Longitude, Option<Token<'a>>)> {
+    ) -> Option<((Longitude, Angle), Option<Token<'a>>)> {
         let Some(position) = position else {
             self.error(first.end_column(), "expected position");
             return None;
@@ -376,11 +375,16 @@ impl<'a> Line<'a, '_> {
                     (start + d + m / 60.0 + s / 3600.0).min((start + 30.0).next_down()),
                 )
                 .map(|longitude| {
-                    longitude.with_source_minutes(start as u32 * 60 + source_minutes(position.text))
+                    (
+                        longitude
+                            .with_source_minutes(start as u32 * 60 + source_minutes(position.text)),
+                        Angle::new(position.text, start as u32),
+                    )
                 })
             })
         } else {
             self.absolute_longitude(position)
+                .map(|value| (value, Angle::new(position.text, 0)))
         };
 
         let retrograde = suffix.filter(|t| is_retrograde(*t));
