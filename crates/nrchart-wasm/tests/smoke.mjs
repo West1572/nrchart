@@ -18,7 +18,15 @@ assert.equal((svg.match(/<path\b/g) ?? []).length, 37);
 
 const themed = 'settings\ntheme iris\nend\nchart';
 assert.equal(render(source, { theme: 'neoregul' }), svg);
-assert.equal(render(themed, {}), render(themed));
+for (const options of [undefined, null, {}, { theme: undefined }]) {
+    assert.equal(render(themed, options), render(themed));
+}
+assert.throws(() => render(source, { theme: 42 }), (error) => {
+    assert.ok(error instanceof Error);
+    assert.equal(error.message, 'theme must be a string');
+    assert.equal('diagnostics' in error, false);
+    return true;
+});
 assert.ok(render(themed).includes('#FFFCF6'));
 assert.ok(render(themed, { theme: 'slate' }).includes('#20252C'));
 const message = "unknown theme 'pink'; expected neoregul, iris, eclipse, classic, slate or ink";
@@ -46,5 +54,18 @@ const manifest = readFileSync(new URL('../../../Cargo.toml', import.meta.url), '
 const workspacePackage = manifest.split('[workspace.package]')[1].split('[')[0];
 const expectedVersion = workspacePackage.match(/^version\s*=\s*"([^"]+)"$/m)[1];
 assert.equal(version(), expectedVersion);
+
+const demo = readFileSync(new URL('../demo/index.html', import.meta.url), 'utf8');
+for (const [theme, error, canvas] of [
+    ['neoregul', '#B51A26', '#FFFFFF'],
+    ['iris', '#AB1634', '#FFFFFF'],
+    ['eclipse', '#FFA5A5', '#160E28'],
+    ['classic', '#AA1626', '#FFFFFF'],
+    ['slate', '#FF9D9D', '#181B20'],
+    ['ink', '#000000', '#FFFFFF'],
+]) {
+    const selector = `main:has(#theme option[value="${theme}"]:checked) #diagnostics`;
+    assert.ok(demo.includes(`${selector} { color: ${error}; background: ${canvas}; }`), theme);
+}
 
 console.log('NRChart wasm smoke test passed');

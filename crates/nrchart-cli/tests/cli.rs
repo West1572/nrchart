@@ -42,6 +42,41 @@ impl Drop for TempDir {
     }
 }
 
+#[cfg(any(unix, windows))]
+#[test]
+fn protects_redirected_input_and_hard_links() {
+    let temp = TempDir::new();
+    let input = temp.0.join("chart.nrchart");
+    let link = temp.0.join("link");
+    fs::write(&input, EXAMPLE).unwrap();
+    fs::hard_link(&input, &link).unwrap();
+    for path in [&input, &link] {
+        let result = cli()
+            .args(["render", "-", "-o"])
+            .arg(path)
+            .stdin(fs::File::open(&input).unwrap())
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&result.stderr).contains("overwrite the input"));
+        assert_eq!(fs::read(&input).unwrap(), EXAMPLE.as_bytes());
+    }
+}
+
+#[test]
+fn readme_lists_all_example_diagnostics() {
+    let readme = include_str!("../../../README.md");
+    let source = "chart\nSun 23:15\nMoon 360\nH1 15 Ari R";
+    for d in nrchart_core::parse(source).unwrap_err() {
+        let input = source.lines().nth(d.line - 1).unwrap();
+        let row = format!(
+            "| {} | `{input}` | {} | `{}` |",
+            d.line, d.column, d.message
+        );
+        assert!(readme.contains(&row), "missing {row}");
+    }
+}
+
 #[test]
 fn refuses_to_overwrite_input() {
     let temp = TempDir::new();

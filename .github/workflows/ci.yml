@@ -55,3 +55,4 @@ jobs:
           node-version: "24"
       - run: wasm-pack build crates/nrchart-wasm --release --target web --out-dir pkg
       - run: node crates/nrchart-wasm/tests/smoke.mjs
+      - run: npx --yes --package typescript@5 tsc --strict --noEmit --target es2022 --moduleResolution bundler crates/nrchart-wasm/tests/contract.ts
