@@ -55,15 +55,83 @@ impl<'a> Line<'a, '_> {
             self.error(t.column, "expected quoted text");
             return None;
         }
-        let text = self.quoted(key.text);
-        self.finish(key.text);
+        let context = key.text.to_ascii_lowercase();
+        let text = self.quoted(&context);
+        self.finish(&context);
         text
     }
-    pub(super) fn check_name(&mut self, id: Token<'_>, name: &str) {
-        if !id.text.eq_ignore_ascii_case(name) {
+    pub(super) fn layer_header(
+        &mut self,
+        first: Token<'a>,
+        names: &BTreeMap<String, (usize, usize)>,
+    ) -> Option<[usize; 2]> {
+        let before = self.diagnostics.len();
+        let left = self.id(first).and_then(|id| self.lookup(id, names));
+        let right = match self.next_token() {
+            Some(t) if t.text.eq_ignore_ascii_case("and") => {
+                let id = self.id(t);
+                let right = id.and_then(|id| self.lookup(id, names));
+                if let Some(id) = id.filter(|_| left.is_some() && left == right) {
+                    self.error(
+                        id.column,
+                        format!(
+                            "aspect layer names chart '{}' twice",
+                            id.text.to_ascii_uppercase()
+                        ),
+                    );
+                }
+                self.finish("aspects");
+                right
+            }
+            Some(t) => {
+                self.trailing(t, "aspects");
+                None
+            }
+            None => left,
+        };
+        (self.diagnostics.len() == before).then_some([left?, right?])
+    }
+
+    fn lookup(&mut self, id: Token<'_>, names: &BTreeMap<String, (usize, usize)>) -> Option<usize> {
+        if let Some(&(i, _)) = names.get(&id.text.to_ascii_uppercase()) {
+            Some(i)
+        } else {
             self.error(id.column, format!("unknown chart '{}'", id.text));
+            None
         }
     }
+
+    pub(super) fn display(
+        &mut self,
+        first: Token<'a>,
+        key: &str,
+        s: &mut crate::DisplaySwitches,
+        keys: &mut Keys,
+    ) {
+        self.unique(first, key, "setting", keys);
+        let t = self.argument(first);
+        let value = self.switch(t);
+        match key {
+            "houses" => s.houses = value,
+            "angles" => s.angles = value,
+            "asc-dsc" => s.asc_dsc = value,
+            "mc-ic" => s.mc_ic = value,
+            _ => s.labels = value,
+        }
+        self.finish(key);
+    }
+
+    fn switch(&mut self, t: Token<'_>) -> Option<bool> {
+        match t.text.to_ascii_lowercase().as_str() {
+            "on" => Some(true),
+            "off" => Some(false),
+            _ => {
+                self.error(t.column, "expected 'on' or 'off'");
+                None
+            }
+        }
+    }
+
     pub(super) fn id(&mut self, key: Token<'a>) -> Option<Token<'a>> {
         let t = self.argument(key);
         let name = t.text.to_ascii_lowercase();
@@ -122,7 +190,6 @@ impl<'a> Line<'a, '_> {
                             Some(id)
                         };
                         *orient = Some((self.number, t, id));
-                        s.orient = Some(Orientation::Asc(id.map(|i| i.text.to_ascii_uppercase())));
                     }
                     "aries" => {
                         s.orient = Some(Orientation::Aries);
@@ -144,11 +211,7 @@ impl<'a> Line<'a, '_> {
                     "mc-ic" => &mut s.mc_ic,
                     _ => &mut s.labels,
                 };
-                match v.as_str() {
-                    "on" => *target = Some(true),
-                    "off" => *target = Some(false),
-                    _ => self.error(t.column, "expected 'on' or 'off'"),
-                }
+                *target = self.switch(t);
             }
             _ => {
                 self.error(first.column, format!("unknown setting '{}'", first.text));

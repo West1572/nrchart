@@ -1,0 +1,7 @@
+chart
+accent #aabbcc
+label "x"
+ref "z"
+ACCENT #abcdef
+LABEL "a"
+ref ""

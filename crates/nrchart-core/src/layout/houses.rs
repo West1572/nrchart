@@ -1,5 +1,5 @@
 use super::{Point, Segment, WheelLayout, CENTER};
-use crate::{geometry::spread, theme::Style, Settings, Wheel};
+use crate::{geometry::spread, theme::Style, EffectiveDisplay, Wheel};
 const NAMES: [&str; 12] = [
     "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII",
 ];
@@ -58,7 +58,7 @@ impl HouseLayout {
 
 pub(super) fn layout(
     data: &Wheel,
-    settings: &Settings,
+    settings: &EffectiveDisplay,
     layout: &WheelLayout,
     theme: &Style,
 ) -> Option<HouseLayout> {
@@ -71,10 +71,7 @@ pub(super) fn layout(
         (&data.asc, settings.asc_dsc, ["Asc", "Dsc"], true),
         (&data.mc, settings.mc_ic, ["MC", "IC"], false),
     ] {
-        let Some(point) = point
-            .as_ref()
-            .filter(|_| visible.or(settings.angles).unwrap_or(true))
-        else {
+        let Some(point) = point.as_ref().filter(|_| visible) else {
             continue;
         };
         ends.extend([point.exact.clone(), point.exact.opposite()]);
@@ -117,11 +114,7 @@ pub(super) fn layout(
         }
     }
 
-    if let Some(houses) = data
-        .houses
-        .as_ref()
-        .filter(|_| settings.houses.unwrap_or(true))
-    {
+    if let Some(houses) = data.houses.as_ref().filter(|_| settings.houses) {
         for (i, name) in NAMES.into_iter().enumerate() {
             // Distinct decimal angles can round to the same SVG coordinates.
             if ends.contains(&houses.1[i]) {
@@ -140,7 +133,7 @@ pub(super) fn layout(
     if lines.is_empty() {
         return None;
     }
-    if !settings.labels.unwrap_or(true) {
+    if !settings.labels {
         positions.clear();
     }
     let longitudes: Vec<_> = positions.iter().map(|(_, p)| p.degrees()).collect();

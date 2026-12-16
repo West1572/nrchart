@@ -1,0 +1,17 @@
+chart as A
+ accent #fff
+label
+ref word
+labels yes
+labels on
+end
+chart as B
+accent
+label "oops
+ref "oops
+end
+chart as C
+accent #aaBB00 x
+label "å" x
+ref "" x
+end

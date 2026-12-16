@@ -308,6 +308,57 @@ impl Houses {
     }
 }
 
+/// Optional chart-level visibility overrides.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DisplaySwitches {
+    /// House grid visibility.
+    pub houses: Option<bool>,
+    /// Common axis visibility.
+    pub angles: Option<bool>,
+    /// Ascendant axis override.
+    pub asc_dsc: Option<bool>,
+    /// Midheaven axis override.
+    pub mc_ic: Option<bool>,
+    /// Label visibility.
+    pub labels: Option<bool>,
+}
+
+/// Visibility after applying chart overrides and drawing defaults.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EffectiveDisplay {
+    /// House grid visibility.
+    pub houses: bool,
+    /// Ascendant axis visibility.
+    pub asc_dsc: bool,
+    /// Midheaven axis visibility.
+    pub mc_ic: bool,
+    /// Label visibility.
+    pub labels: bool,
+}
+
+impl Wheel {
+    /// Resolve visibility against the current drawing settings.
+    pub fn effective_display(&self, global: &Settings) -> EffectiveDisplay {
+        let local = self.display;
+        EffectiveDisplay {
+            houses: local.houses.or(global.houses).unwrap_or(true),
+            labels: local.labels.or(global.labels).unwrap_or(true),
+            asc_dsc: local
+                .asc_dsc
+                .or(local.angles)
+                .or(global.asc_dsc)
+                .or(global.angles)
+                .unwrap_or(true),
+            mc_ic: local
+                .mc_ic
+                .or(local.angles)
+                .or(global.mc_ic)
+                .or(global.angles)
+                .unwrap_or(true),
+        }
+    }
+}
+
 /// One set of body placements and optional house cusps.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Wheel {
@@ -315,6 +366,14 @@ pub struct Wheel {
     pub name: String,
     /// Chart header text.
     pub title: Option<String>,
+    /// Explicit sRGB ring colour including the leading hash.
+    pub accent: Option<String>,
+    /// Legend text overriding the wheel title.
+    pub label: Option<String>,
+    /// Opaque external identifier supplied by the ref directive.
+    pub reference: Option<String>,
+    /// Local display overrides.
+    pub display: DisplaySwitches,
     /// Supplied metadata.
     pub labels: Labels,
     /// Explicit or inferred ascendant.
@@ -489,8 +548,8 @@ impl Filter {
 pub enum Orientation {
     /// Aries at the left.
     Aries,
-    /// Align to the ascendant of the specified or first chart.
-    Asc(Option<String>),
+    /// Align to the ascendant of the wheel at this zero-based index.
+    Asc(usize),
 }
 
 /// Explicit document settings. Missing values use renderer defaults.

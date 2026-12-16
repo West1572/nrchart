@@ -25,6 +25,7 @@ pub fn render_with_options(
     options: &RenderOptions,
 ) -> Result<String, Vec<Diagnostic>> {
     let chart = parse(source)?;
+    check_wheel_count(&chart)?;
     let style = theme::resolve(options.theme.as_deref().or(chart.settings.theme.as_deref()))
         .map_err(|message| vec![Diagnostic::new(0, 0, message)])?;
     render_styled(&chart, style)
@@ -38,9 +39,14 @@ pub fn render_with_options(
 /// per body and two resolved endpoints for each aspect. Invalid settings and
 /// layer wheel indices have no source location (line 0, column 0).
 pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
+    check_wheel_count(chart)?;
     let style = theme::resolve(chart.settings.theme.as_deref())
         .map_err(|message| vec![Diagnostic::new(0, 0, message)])?;
     let model_error = |message| vec![Diagnostic::new(0, 0, message)];
+    if matches!(chart.settings.orient, Some(crate::Orientation::Asc(i)) if i >= chart.wheels.len())
+    {
+        return Err(model_error("unknown orientation wheel"));
+    }
     if let Some(value) = &chart.settings.canvas {
         crate::parser::validate_canvas(value).map_err(model_error)?;
     }
@@ -60,6 +66,17 @@ pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
     let mut current = chart.clone();
     current.aspects = crate::aspects::resolve(chart);
     render_styled(&current, style)
+}
+
+fn check_wheel_count(chart: &Chart) -> Result<(), Vec<Diagnostic>> {
+    if chart.wheels.len() > 1 {
+        return Err(vec![Diagnostic::new(
+            0,
+            0,
+            "several charts are not drawn yet",
+        )]);
+    }
+    Ok(())
 }
 
 fn render_styled(chart: &Chart, theme: &Style) -> Result<String, Vec<Diagnostic>> {

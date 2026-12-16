@@ -20,17 +20,21 @@ impl<'a> Line<'a, '_> {
             format!("malformed aspect '{}'; write it as -90-", op.text),
         );
     }
-    fn endpoint(&mut self, t: Token<'a>) -> Option<Endpoint<'a>> {
+    fn endpoint(&mut self, t: Token<'a>, wheel: usize) -> Option<Endpoint<'a>> {
         let Some(body) = Body::from_name(t.text) else {
             self.error(t.column, format!("unknown body '{}'", t.text));
             return None;
         };
         Some(Endpoint {
             token: t,
-            reference: BodyRef { wheel: 0, body },
+            reference: BodyRef { wheel, body },
         })
     }
-    pub(super) fn aspect(&mut self, first: Token<'a>) -> Option<Pending<'a>> {
+    pub(super) fn aspect(
+        &mut self,
+        first: Token<'a>,
+        [left, right]: [usize; 2],
+    ) -> Option<Pending<'a>> {
         let before = self.diagnostics.len();
         let operator = self.argument(first);
         let Some(value) = operator
@@ -42,7 +46,7 @@ impl<'a> Line<'a, '_> {
             self.malformed(operator);
             return None;
         };
-        let from = self.endpoint(first);
+        let from = self.endpoint(first, left);
         let kind = policy::parse_kind(value);
         if kind.is_none() {
             self.error(
@@ -55,7 +59,7 @@ impl<'a> Line<'a, '_> {
             );
         }
         let to = if let Some(last) = self.next_token() {
-            self.endpoint(last)
+            self.endpoint(last, right)
         } else {
             self.error(operator.end_column(), "expected body");
             None
@@ -77,6 +81,7 @@ pub(super) fn validate(
     layer: &mut Layer,
     chart: &Chart,
     errors: &mut Vec<Diagnostic>,
+    valid_header: bool,
 ) {
     let mut orbs = BTreeMap::new();
     let mut pairs = BTreeMap::new();
@@ -98,6 +103,9 @@ pub(super) fn validate(
                 operator.column,
                 "manual aspects are not allowed in mode auto".into(),
             );
+        }
+        if !valid_header {
+            continue;
         }
         let mut lookup = |e: &Endpoint<'_>| {
             let position =

@@ -1,0 +1,4 @@
+8:2: duplicate aspect layer for 'B' and 'A' (first defined on line 5)
+10:1: duplicate aspect layer for 'B' and 'A' (first defined on line 5)
+14:1: duplicate aspect layer for 'B' (first defined on line 12)
+16:17: unexpected 'extra' after aspects

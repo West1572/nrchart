@@ -18,7 +18,10 @@ mod parser;
 
 pub use diagnostic::Diagnostic;
 pub use model::{Aspect, AspectKind, Body, BodyRef, Chart, Longitude, Placement, Sign, Wheel};
-pub use model::{Filter, Houses, Labels, Layer, Mode, Orientation, Point, Settings};
+pub use model::{
+    DisplaySwitches, EffectiveDisplay, Filter, Houses, Labels, Layer, Mode, Orientation, Point,
+    Settings,
+};
 pub use parser::parse;
 
 #[doc(hidden)]
