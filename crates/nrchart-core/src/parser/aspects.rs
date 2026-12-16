@@ -86,6 +86,7 @@ pub(super) fn validate(
     let mut orbs = BTreeMap::new();
     let mut pairs = BTreeMap::new();
     let global = &chart.settings.filter;
+    let offset: usize = chart.layers.iter().map(|l| l.lines.len()).sum();
 
     for Pending {
         line,
@@ -158,7 +159,7 @@ pub(super) fn validate(
             continue;
         }
         let aspect = Aspect {
-            id: layer.lines.len(),
+            id: offset + layer.lines.len(),
             line,
             from: from.reference,
             to: to.reference,
