@@ -1,0 +1,15 @@
+chart
+  SUN 10
+  MER 12
+  VEN 70
+  MAR 100
+  SAT 130
+  PLU 190
+
+aspects A
+  SUN -CNJ- MER
+  SUN -SXT- VEN
+  SUN -SQR- MAR
+  SUN -TRI- SAT
+  SUN -OPP- PLU
+end

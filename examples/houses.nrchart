@@ -1,16 +1,10 @@
-natal "Natal chart with houses"
+chart "Natal chart with houses"
   H1 259
   H2 313
   H3 341
   H4 23
   H5 48
   H6 68
-  H7 79
-  H8 133
-  H9 161
-  H10 203
-  H11 228
-  H12 248
 
   SUN 22:15 Leo
   LUN 4:02 Pisces
@@ -23,8 +17,10 @@ natal "Natal chart with houses"
   NEP 20:05 Pis
   PLU 29:59 Taurus
 
+aspects A
   SUN -CNJ- MER
   LUN -SQR- PLU
   SUN -TRI- SAT
   MAR -OPP- PLU
   MAR -SXT- URA
+end

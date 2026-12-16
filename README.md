@@ -31,7 +31,7 @@ Save this as a UTF-8 `.nrchart` file. Without houses, the wheel starts at 0° Ar
 
 ```nrchart
 %% NRChart example: zodiac wheel with planets in signs
-natal "Example"
+chart "Example"
   SUN      23:15 Leo
   LUN       4:02 Pisces
   MER       1:30 Virgo R
@@ -43,22 +43,24 @@ natal "Example"
   Neptune  20:05 Pis
   Pluto    265.67
 
+aspects A
   LUN -OPP- MER
   MER -SQR- MAR
   MAR -SXT- URA
   SUN -TRI- PLU
   VEN -TRI- NEP
+end
 ```
 
 ![The example cosmogram with body pointers and major aspects](assets/example.svg)
 
 ### Header, comments and positions
 
-Start with `natal`. On its own it renders an empty wheel. An optional double-quoted title becomes the SVG `<title>` for accessibility and stays off the drawing. Use one declaration per line. Blank lines and indentation are optional. A comment starts with `%%` outside the title and ends at the line break.
+Start with `chart`. On its own it renders an empty wheel. An optional double-quoted title becomes the SVG `<title>` for accessibility and stays off the drawing. Use one declaration per line. Blank lines and indentation are optional. A comment starts with `%%` outside the title and ends at the line break.
 
 ```nrchart
 %% Positions from a chart calculator
-natal "Three placements"
+chart "Three placements"
   Sun 23:15 Leo
   Moon 334.03
   Mercury 1:30:12.5 Vir R  %% retrograde
@@ -88,24 +90,18 @@ Use codes and names interchangeably. Keywords, names, codes and `R` ignore case.
 
 ### Houses and axes
 
-Add all twelve cusps in order from `H1` through `H12`, once each, or omit them all. Use either position format without `R`. Body and aspect lines may appear between cusps.
+Add six cusps in order from H1 through H6, once each, or omit them all. Use either position format without `R`. Body and angle lines may appear between cusps.
 
-Starting at H1, the cusps must make exactly one counterclockwise turn, with a positive gap between neighbours including H12 and H1. In this example the longitude wraps through 0° between H3 and H4. NRChart assumes no house system and does not require opposite cusps to be 180° apart.
+Starting at H1, the cusps must make exactly one counterclockwise turn, with a positive gap between neighbours including H12 and H1. In this example the longitude wraps through 0° between H3 and H4. NRChart derives H7 through H12 by adding 180° to each supplied cusp. It ignores supplied opposite values.
 
 ```nrchart
-natal "Natal chart with houses"
+chart "Natal chart with houses"
   H1 259
   H2 313
   H3 341
   H4 23
   H5 48
   H6 68
-  H7 79
-  H8 133
-  H9 161
-  H10 203
-  H11 228
-  H12 248
 
   SUN 22:15 Leo
   LUN 4:02 Pisces
@@ -118,11 +114,13 @@ natal "Natal chart with houses"
   NEP 20:05 Pis
   PLU 29:59 Taurus
 
+aspects A
   SUN -CNJ- MER
   LUN -SQR- PLU
   SUN -TRI- SAT
   MAR -OPP- PLU
   MAR -SXT- URA
+end
 ```
 
 ![Natal chart with Ascendant on the left and Midheaven marked by a circle](assets/houses.svg)
@@ -131,7 +129,7 @@ The wheel rotates to put H1 at nine o’clock. The red Asc–Dsc axis runs from 
 
 ### Aspects and orbs
 
-Declare each aspect explicitly. Put spaces around the operator and none inside it. A code and its angle are equivalent, so `Sun -SQR- Moon` means the same as `Sun -90- Moon`. Both bodies must be distinct and placed somewhere in the file, even if later. Declare each pair only once in either order.
+Declare manual aspects inside an `aspects A` block closed by `end`. Put spaces around the operator and none inside it. A code and its angle are equivalent, so `Sun -SQR- Moon` means the same as `Sun -90- Moon`. Both bodies must be distinct and placed in the chart. Declare each pair only once in either order.
 
 | Aspect | Code | Angle | Orb | Colour |
 |---|---|---:|---:|---|
@@ -146,12 +144,14 @@ Declare each aspect explicitly. Put spaces around the operator and none inside i
 The orb is the maximum difference between the shorter angular separation and the listed angle. The five major aspects allow 10° either way. The two minor aspects allow 3°. Here the Sun and Moon are 33° apart across 0° Aries, exactly at the semi-sextile limit.
 
 ```nrchart
-natal "Minor aspects"
+chart "Minor aspects"
   Sun 358
   Moon 31
   Venus 148
+aspects A
   Sun -SSX- Moon
   Sun -150- Venus
+end
 ```
 
 ![Sun forming a semi-sextile with the Moon and a quincunx with Venus](assets/minor-aspects.svg)
@@ -160,7 +160,7 @@ A conjunction appears as a dot halfway along the shorter arc. Every other aspect
 
 ### Reading errors
 
-The CLI reports errors on stderr as `file:line:column: error: message`. Lines and columns start at 1 and columns count Unicode characters. An invalid chart produces no SVG. For example, with `natal` on line 1 and no indentation, these lines give the following diagnostics.
+The CLI reports errors on stderr as `file:line:column: error: message`. Lines and columns start at 1 and columns count Unicode characters. An invalid chart produces no SVG. For example, with `chart` on line 1 and no indentation, these lines give the following diagnostics.
 
 | Line | Input | Column | Message |
 |---:|---|---:|---|
@@ -183,7 +183,7 @@ Use `-` as INPUT for stdin. Exit code **0** means success, **1** means chart err
 
 In a browser module beside `pkg/`, import `init, { render, version }` from `'./pkg/nrchart_wasm.js'` and call `await init()` once before using the package.
 
-- `render(source: string): string` returns the SVG synchronously. Try `const svg = render('natal "Example"\n  Sun 23:15 Leo')`.
+- `render(source: string): string` returns the SVG synchronously. Try `const svg = render('chart "Example"\n  Sun 23:15 Leo')`.
 - Invalid source throws an `Error` with a `diagnostics` array. The package declares `NrchartError` and `NrchartDiagnostic` for TypeScript. Each diagnostic has numeric `line` and `column` fields and a string `message`.
 - `version(): string` returns the package version.
 

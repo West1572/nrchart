@@ -12,7 +12,7 @@ assert.ok(svg.includes('<title>Example</title>'));
 // Twelve signs, ten planets, ten pointers, five aspects, and two logo paths (lion and sun).
 assert.equal((svg.match(/<path\b/g) ?? []).length, 39);
 
-assert.throws(() => render('natal\n  Sunn 23:15 Leo\n  Moom 12.25 Pis'), (error) => {
+assert.throws(() => render('chart\n  Sunn 23:15 Leo\n  Moom 12.25 Pis'), (error) => {
     assert.ok(error instanceof Error);
     assert.match(error.message, /^NRChart: 2 errors in source: 2:3: unknown body 'Sunn'$/);
     assert.deepEqual(error.diagnostics, [

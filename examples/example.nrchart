@@ -1,5 +1,5 @@
 %% NRChart example: zodiac wheel with planets in signs
-natal "Example"
+chart "Example"
   SUN      23:15 Leo
   LUN       4:02 Pisces
   MER       1:30 Virgo R
@@ -11,8 +11,10 @@ natal "Example"
   Neptune  20:05 Pis
   Pluto    265.67
 
+aspects A
   LUN -OPP- MER
   MER -SQR- MAR
   MAR -SXT- URA
   SUN -TRI- PLU
   VEN -TRI- NEP
+end

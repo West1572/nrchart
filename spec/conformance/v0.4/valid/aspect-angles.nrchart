@@ -1,0 +1,15 @@
+chart
+  SUN 10
+  MER 12
+  VEN 70
+  MAR 100
+  SAT 130
+  PLU 190
+
+aspects A
+  SUN -0- MER
+  SUN -60- VEN
+  SUN -90- MAR
+  SUN -120- SAT
+  SUN -180- PLU
+end

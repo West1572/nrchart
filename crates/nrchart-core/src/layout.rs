@@ -278,7 +278,8 @@ mod tests {
 
     #[test]
     fn cosmogram_spreads_glyphs_but_preserves_exact_endpoints() {
-        let chart = parse("natal\n SUN 0\n MER 2\n LUN 180\n SUN -OPP- LUN\n").unwrap();
+        let chart =
+            parse("chart\n SUN 0\n MER 2\n LUN 180\naspects A\n SUN -OPP- LUN\nend\n").unwrap();
         let l = layout(&chart, &NEOREGUL);
         assert_eq!(l.center, (300.0, 300.0));
         assert_eq!(l.wheel.origin, 0.0);

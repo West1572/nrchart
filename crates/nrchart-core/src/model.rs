@@ -261,6 +261,19 @@ impl Longitude {
         (self.whole_minutes % 60) as u8
     }
 
+    pub(crate) fn opposite(self) -> Self {
+        let minutes = (self.whole_minutes + 10800) % 21600;
+        let degrees = if self.whole_minutes < 10800 {
+            (self.degrees + 180.0).min(360.0_f64.next_down())
+        } else {
+            self.degrees - 180.0
+        };
+        Self {
+            degrees,
+            whole_minutes: minutes,
+        }
+    }
+
     pub(crate) fn with_source_minutes(mut self, minutes: u32) -> Self {
         debug_assert!(minutes < 12 * MINUTES_PER_SIGN);
         self.whole_minutes = minutes;
@@ -271,6 +284,8 @@ impl Longitude {
 /// The position and motion of a body in a chart.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Placement {
+    /// Stable index in the wheel's declaration order.
+    pub id: usize,
     /// The celestial body.
     pub body: Body,
     /// The body's ecliptic longitude.
@@ -281,7 +296,10 @@ pub struct Placement {
 
 /// Twelve house cusps in numerical order.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Houses(pub(crate) [Longitude; 12]);
+pub struct Houses(
+    pub(crate) [Longitude; 12],
+    pub(crate) [crate::exact::Angle; 12],
+);
 
 impl Houses {
     /// Returns the cusp for house 1 through 12, or None outside that range.
@@ -293,6 +311,18 @@ impl Houses {
 /// One set of body placements and optional house cusps.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Wheel {
+    /// Canonical local chart name.
+    pub name: String,
+    /// Chart header text.
+    pub title: Option<String>,
+    /// Supplied metadata.
+    pub labels: Labels,
+    /// Explicit or inferred ascendant.
+    pub asc: Option<Point>,
+    /// Explicit or inferred midheaven.
+    pub mc: Option<Point>,
+    /// Source-exact positions indexed by body, independent of layout order.
+    pub(crate) positions: [Option<crate::exact::Angle>; Body::ALL.len()],
     /// Placements in source order.
     pub placements: Vec<Placement>,
     /// All twelve cusps when houses are declared.
@@ -311,6 +341,8 @@ pub struct BodyRef {
 /// An explicitly declared aspect.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Aspect {
+    /// Stable index before filtering or layout.
+    pub id: usize,
     /// First endpoint.
     pub from: BodyRef,
     /// Second endpoint.
@@ -322,7 +354,7 @@ pub struct Aspect {
 }
 
 /// Supported aspect types, with their nominal angles in degrees.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Ord, PartialOrd)]
 pub enum AspectKind {
     /// Conjunction (0°).
     Conjunction = 0,
@@ -391,14 +423,117 @@ impl AspectKind {
     }
 }
 
-/// A chart with one wheel in v0.2.
+/// Optional metadata for one wheel.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Labels {
+    /// House system name.
+    pub house_system: Option<String>,
+    /// Node convention.
+    pub node: Option<String>,
+    /// Lilith convention.
+    pub lilith: Option<String>,
+}
+
+/// Axis endpoint.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Point {
+    /// Position for layout.
+    pub longitude: Longitude,
+    /// Whether this point came from a house.
+    pub derived: bool,
+    pub(crate) exact: crate::exact::Angle,
+}
+
+/// Selection and exact decimal orb overrides in one scope.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Filter {
+    /// Explicit selection, or inherit.
+    pub kinds: Option<Vec<AspectKind>>,
+    /// Default for every kind.
+    pub all: Option<String>,
+    /// Per-kind overrides.
+    pub orbs: std::collections::BTreeMap<AspectKind, String>,
+}
+impl Filter {
+    pub(crate) fn orb(&self, kind: AspectKind) -> Option<&str> {
+        self.orbs
+            .get(&kind)
+            .or(self.all.as_ref())
+            .map(String::as_str)
+    }
+}
+
+/// Drawing orientation.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Orientation {
+    /// Aries at the left.
+    Aries,
+    /// Align to the ascendant of the specified or first chart.
+    Asc(Option<String>),
+}
+
+/// Explicit document settings. Missing values use renderer defaults.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Settings {
+    /// Drawing title override.
+    pub title: Option<String>,
+    /// Palette name.
+    pub theme: Option<String>,
+    /// Positive decimal integer in pixels.
+    pub canvas: Option<String>,
+    /// Reference direction.
+    pub orient: Option<Orientation>,
+    /// House grid visibility.
+    pub houses: Option<bool>,
+    /// Common axis visibility.
+    pub angles: Option<bool>,
+    /// Ascendant axis override.
+    pub asc_dsc: Option<bool>,
+    /// Midheaven axis override.
+    pub mc_ic: Option<bool>,
+    /// Label visibility.
+    pub labels: Option<bool>,
+    /// Global aspect defaults.
+    pub filter: Filter,
+}
+
+/// Aspect generation policy.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Mode {
+    /// Draw selected declarations.
+    #[default]
+    Manual,
+    /// Search placed bodies.
+    Auto,
+    /// Validate declarations without drawing.
+    Off,
+}
+
+/// Aspect declarations and policy for a pair of wheels.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Layer {
+    /// Stable source wheel indices, equal for an internal layer.
+    pub wheels: [usize; 2],
+    /// Explicit mode, defaulting to manual.
+    pub mode: Option<Mode>,
+    /// Local aspect overrides.
+    pub filter: Filter,
+    /// Validated lines before visibility filtering.
+    pub lines: Vec<Aspect>,
+}
+
+/// A drawing with its wheels and aspect layers.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Chart {
+    /// Global directives.
+    pub settings: Settings,
+    /// Layers in declaration order.
+    pub layers: Vec<Layer>,
     /// The chart title, if supplied.
     pub title: Option<String>,
     /// Wheels in source order.
     pub wheels: Vec<Wheel>,
-    /// Explicit aspects in source order.
+    /// Visible aspects in source order.
     pub aspects: Vec<Aspect>,
 }
 

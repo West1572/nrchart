@@ -1,8 +1,6 @@
 //! Source angles in arc-seconds. Normalized decimal digits sort lexicographically.
 
-use std::cmp::Ordering;
-
-#[derive(Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) struct Angle {
     seconds: u32,
     fraction: Vec<u8>,
@@ -36,19 +34,50 @@ impl Angle {
         (self < origin, self) > (prior < origin, prior)
     }
 
-    pub(crate) fn within_orb(&self, other: &Self, angle: u16, orb: u16) -> bool {
+    pub(crate) fn opposite(&self) -> Self {
+        Self {
+            seconds: (self.seconds + 180 * 3600) % (360 * 3600),
+            fraction: self.fraction.clone(),
+        }
+    }
+
+    fn difference(&self, other: &Self) -> Self {
         let (low, high) = (self.min(other), self.max(other));
-        // Compare high - low to an integral degree limit without subtracting
-        // the fractions. Test the direct and wrapped intervals symmetrically.
-        let compare = |limit: u16| {
-            high.seconds
-                .cmp(&(low.seconds + u32::from(limit) * 3600))
-                .then_with(|| high.fraction.cmp(&low.fraction))
-        };
-        let lower = angle.saturating_sub(orb);
-        let upper = (angle + orb).min(180);
-        let inside = |a, b| compare(a) != Ordering::Less && compare(b) != Ordering::Greater;
-        inside(lower, upper) || inside(360 - upper, 360 - lower)
+        let mut fraction = vec![0; low.fraction.len().max(high.fraction.len())];
+        let mut borrow = 0;
+        for (i, digit) in fraction.iter_mut().enumerate().rev() {
+            let at = |a: &Self| a.fraction.get(i).copied().unwrap_or(0);
+            let d = 10 + at(high) - at(low) - borrow;
+            *digit = d % 10;
+            borrow = u8::from(d < 10);
+        }
+        while fraction.last() == Some(&0) {
+            fraction.pop();
+        }
+        Self {
+            seconds: high.seconds - low.seconds - u32::from(borrow),
+            fraction,
+        }
+    }
+
+    pub(crate) fn separation(&self, other: &Self) -> Self {
+        let direct = self.difference(other);
+        Self::new("360", 0).difference(&direct).min(direct)
+    }
+
+    pub(crate) fn within_orb(&self, other: &Self, angle: u16, orb: &Self) -> bool {
+        self.separation(other)
+            .difference(&Self::new("0", angle.into()))
+            <= *orb
+    }
+
+    pub(crate) fn rounded_degrees(&self) -> String {
+        // A hundredth of a degree spans exactly 36 arcseconds.
+        let hundredths = (self.seconds + 18) / 36;
+        format!("{}.{:02}", hundredths / 100, hundredths % 100)
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .into()
     }
 }
 
@@ -73,8 +102,8 @@ mod tests {
             ("32.00000000000000000002", false),
         ] {
             let end = Angle::new(text, 0);
-            assert_eq!(start.within_orb(&end, 30, 3), valid);
-            assert_eq!(end.within_orb(&start, 30, 3), valid);
+            assert_eq!(start.within_orb(&end, 30, &Angle::new("3", 0)), valid);
+            assert_eq!(end.within_orb(&start, 30, &Angle::new("3", 0)), valid);
         }
     }
 }
