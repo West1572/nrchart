@@ -106,13 +106,10 @@ impl<'a> Line<'a, '_> {
                 Ok(_) => s.theme = Some(v),
                 Err(message) => self.error(t.column, message),
             },
-            "canvas" => {
-                if ascii_digits(&v) && v.contains(|c| c != '0') {
-                    s.canvas = Some(v.trim_start_matches('0').into());
-                } else {
-                    self.error(t.column, "canvas must be a positive integer");
-                }
-            }
+            "canvas" => match validate_canvas(&v) {
+                Ok(()) => s.canvas = Some(v.trim_start_matches('0').into()),
+                Err(message) => self.error(t.column, message),
+            },
             "orient" => {
                 let msg = "expected 'orient aries' or 'orient asc [ID]'";
                 match v.as_str() {
@@ -191,17 +188,8 @@ impl<'a> Line<'a, '_> {
             let target = kind.map_or_else(|| "all".to_owned(), |k| k.angle().to_string());
             self.unique(first, &format!("orb {target}"), "setting", keys);
             let v = self.argument(t);
-            let (whole, frac) = v
-                .text
-                .split_once('.')
-                .map_or((v.text, None), |(w, f)| (w, Some(f)));
-            if !ascii_digits(whole)
-                || frac.is_some_and(|f| !ascii_digits(f))
-                || whole.parse::<u32>().map_or(true, |n| {
-                    n > 15 || (n == 15 && frac.is_some_and(|f| f.contains(|c| c != '0')))
-                })
-            {
-                self.error(v.column, "orb must be between 0 and 15 degrees inclusive");
+            if let Err(message) = validate_orb_value(v.text) {
+                self.error(v.column, message);
             } else if let Some(k) = kind {
                 filter.orbs.insert(k, v.text.into());
             } else {

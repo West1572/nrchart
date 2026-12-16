@@ -445,10 +445,24 @@ pub struct Labels {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Point {
     /// Position for layout.
-    pub longitude: Longitude,
+    pub(crate) longitude: Longitude,
     /// Whether this point came from a house.
     pub derived: bool,
     pub(crate) exact: crate::exact::Angle,
+}
+
+impl Point {
+    /// Returns the position used for layout.
+    pub fn longitude(&self) -> Longitude {
+        self.longitude
+    }
+
+    /// Replaces this axis with an explicit position in decimal degrees.
+    pub fn set_longitude(&mut self, longitude: Longitude) {
+        self.longitude = longitude;
+        self.exact = crate::exact::Angle::new(&longitude.degrees().to_string(), 0);
+        self.derived = false;
+    }
 }
 
 /// Selection and exact decimal orb overrides in one scope.
@@ -536,11 +550,11 @@ pub struct Chart {
     pub settings: Settings,
     /// Layers in declaration order.
     pub layers: Vec<Layer>,
-    /// The chart title, if supplied.
+    /// Parse-time snapshot. Rendering uses settings.title, then the sole wheel's title.
     pub title: Option<String>,
     /// Wheels in source order.
     pub wheels: Vec<Wheel>,
-    /// Resolved manual aspects in source order, then automatic matches in body order.
+    /// Parse-time snapshot of visible aspects. Edit layers to change rendering.
     pub aspects: Vec<Aspect>,
 }
 

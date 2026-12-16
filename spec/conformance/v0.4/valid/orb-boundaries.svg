@@ -432,7 +432,6 @@
 <circle cx="136.86" cy="376.07" r="2.5" fill="#8E44AD"/>
 <line x1="136.86" y1="223.93" x2="121.75" y2="325.05" stroke="#8E44AD"/>
 <circle cx="136.86" cy="223.93" r="2.5" fill="#8E44AD"/>
-<circle cx="121.75" cy="325.05" r="2.5" fill="#8E44AD"/>
 <line x1="120.11" y1="293.72" x2="262.58" y2="476.07" stroke="#D62828"/>
 <circle cx="120.11" cy="293.72" r="2.5" fill="#D62828"/>
 <circle cx="262.58" cy="476.07" r="2.5" fill="#D62828"/>
@@ -457,5 +456,6 @@
 <path transform="translate(222.58 385.98) scale(0.16) translate(-50 -50)" d="M 18 18 L 82 18 L 82 82 L 18 82 Z" fill="none" stroke="#D62828" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
 <path transform="translate(283.78 348.48) scale(0.16) translate(-50 -50)" d="M 13 26 L 87 26 M 20 78 L 50 26 L 80 78" fill="none" stroke="#8E44AD" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
 <path transform="translate(303.39 344.55) scale(0.16) translate(-50 -50)" d="M 13 26 L 87 26 M 20 78 L 50 26 L 80 78" fill="none" stroke="#8E44AD" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="121.75" cy="325.05" r="2.5" fill="#8E44AD"/>
 </g>
 </svg>
