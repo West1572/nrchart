@@ -1,0 +1,17 @@
+chart as a
+end
+chart as B
+end
+aspects b and a
+mode off
+end
+ aspects A and B
+end
+aspects b and A
+end
+aspects b
+end
+aspects B
+end
+aspects A and B extra
+end

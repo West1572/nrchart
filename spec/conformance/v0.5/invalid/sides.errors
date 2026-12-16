@@ -1,0 +1,5 @@
+2:8: orient asc requires ASC or H1 in chart 'B'
+12:1: aspect refers to 'MAR', which is not placed
+12:9: aspect refers to 'SUN', which is not placed
+13:5: aspect 'SUN' -90- 'MAR' is 37.5° apart; expected 90° ± 10°
+14:1: duplicate aspect 'SUN'–'MAR' (first defined on line 13)

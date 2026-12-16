@@ -1,0 +1,11 @@
+2:9: expected accent colour #RRGGBB
+3:6: expected quoted text
+4:5: expected quoted text
+5:8: expected 'on' or 'off'
+6:1: duplicate setting 'labels' (first defined on line 5)
+9:7: expected accent colour #RRGGBB
+10:7: unterminated label
+11:5: unterminated ref
+14:16: unexpected 'x' after accent
+15:11: unexpected 'x' after label
+16:8: unexpected 'x' after ref

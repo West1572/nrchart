@@ -33,19 +33,18 @@ enum Block {
     Done,
 }
 
-/// Parses an NRChart v0.4 document and reports diagnostics in source order.
+/// Parses an NRChart v0.5 document and reports diagnostics in source order.
 pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let mut diagnostics = Vec::new();
     let mut chart = Chart::default();
-    let mut collector = Collector::default();
-    collector.wheel.name = "A".into();
+    let mut collectors = Vec::new();
+    let mut names = BTreeMap::new();
+    let mut short = false;
     let mut global = Keys::new();
-    let mut local = Keys::new();
-    let mut layer = Layer::default();
-    let mut pending = Vec::new();
+    let mut layers = Vec::new();
+    let mut slots = BTreeMap::new();
     let mut orient = None;
-    let mut layer_line = None;
     let mut block = Block::Start;
     let mut opening = None;
     let mut settings_seen = false;
@@ -91,10 +90,15 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
                             ),
                         );
                     }
-                    if chart_seen {
-                        line.error(first.column, "only one chart is allowed in v0.4");
+                    if !layers.is_empty() {
+                        line.error(first.column, "charts must precede aspect layers");
+                    }
+                    if collectors.len() >= 4 {
+                        line.error(first.column, "at most four charts are allowed");
                     }
                     chart_seen = true;
+                    let mut collector = Collector::default();
+                    collector.wheel.name = "A".into();
                     collector.wheel.title = line.quoted("title");
                     block = Block::Short;
                     if let Some(t) = line.next_token() {
@@ -102,6 +106,17 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
                             block = Block::Named;
                             if let Some(id) = line.id(t) {
                                 collector.wheel.name = id.text.to_ascii_uppercase();
+                                let name = &collector.wheel.name;
+                                if let Some((_, n)) = names.get(name) {
+                                    line.error(
+                                        id.column,
+                                        format!(
+                                            "duplicate chart '{name}' (first defined on line {n})"
+                                        ),
+                                    );
+                                } else {
+                                    names.insert(name.clone(), (collectors.len(), line.number));
+                                }
                             }
                             line.finish("header");
                         } else {
@@ -115,22 +130,42 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
                             );
                         }
                     }
-                }
-                _ => {
-                    if let Some(n) = layer_line {
+                    short |= block == Block::Short;
+                    if short && !collectors.is_empty() {
                         line.error(
                             first.column,
-                            format!(
-                                "duplicate aspect layer for '{}' (first defined on line {n})",
-                                collector.wheel.name
-                            ),
+                            "the short form is allowed only for a single chart",
                         );
                     }
-                    layer_line.get_or_insert(line.number);
-                    if let Some(id) = line.id(first) {
-                        line.check_name(id, &collector.wheel.name);
+                    if block == Block::Short {
+                        names
+                            .entry("A".into())
+                            .or_insert((collectors.len(), line.number));
                     }
-                    line.finish("aspects");
+                    collectors.push(collector);
+                }
+                _ => {
+                    let mut current = LayerBlock::default();
+                    if let Some(wheels) = line.layer_header(first, &names) {
+                        let mut pair = wheels;
+                        pair.sort();
+                        if let Some((original, n)) = slots.get(&pair) {
+                            let [a, b]: [usize; 2] = *original;
+                            let mut label = format!("'{}'", collectors[a].wheel.name);
+                            if a != b {
+                                label.push_str(&format!(" and '{}'", collectors[b].wheel.name));
+                            }
+                            let message = format!(
+                                "duplicate aspect layer for {label} (first defined on line {n})"
+                            );
+                            line.error(first.column, message);
+                        } else {
+                            slots.insert(pair, (wheels, line.number));
+                            current.layer.wheels = wheels;
+                            current.valid = true;
+                        }
+                    }
+                    layers.push(current);
                     block = Block::Aspects;
                 }
             }
@@ -159,21 +194,30 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
         }
         match block {
             Block::Settings => line.setting(first, &mut chart.settings, &mut global, &mut orient),
-            Block::Aspects => match key.as_str() {
-                "mode" | "kinds" | "orb" => line.policy(first, &mut layer, &mut local),
-                _ => {
-                    if let Some(a) = line.aspect(first) {
-                        pending.push(a)
+            Block::Aspects => {
+                let current = layers.last_mut().unwrap();
+                match key.as_str() {
+                    "mode" | "kinds" | "orb" => {
+                        line.policy(first, &mut current.layer, &mut current.keys)
+                    }
+                    _ => {
+                        if let Some(a) = line.aspect(first, current.layer.wheels) {
+                            current.pending.push(a)
+                        }
                     }
                 }
-            },
+            }
             Block::Start | Block::Short | Block::Named => {
                 if block == Block::Start {
                     line.error(first.column, "expected 'chart'");
                     chart_seen = true;
                     block = Block::Short;
+                    short = true;
+                    let mut collector = Collector::default();
+                    collector.wheel.name = "A".into();
+                    collectors.push(collector);
                 }
-                collector.item(&mut line, first, &key);
+                collectors.last_mut().unwrap().item(&mut line, first, &key);
             }
             _ => line.error(first.column, format!("unexpected '{}'", first.text)),
         }
@@ -190,28 +234,53 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
             "expected 'chart'",
         ));
     }
-    let asc_declared = collector.asc_declared;
-    let wheel = collector.finish(&mut diagnostics);
     if let Some((number, asc, id)) = orient {
-        if let Some(id) = id.filter(|t| !t.text.eq_ignore_ascii_case(&wheel.name)) {
-            diagnostics.push(Diagnostic::new(
-                number,
-                id.column,
-                format!("unknown chart '{}'", id.text),
-            ));
-        } else if wheel.asc.is_none() && !asc_declared {
-            diagnostics.push(Diagnostic::new(
-                number,
-                asc.column,
-                format!("orient asc requires ASC or H1 in chart '{}'", wheel.name),
-            ));
+        let index = match id {
+            Some(t) => names
+                .get(&t.text.to_ascii_uppercase())
+                .map(|&(i, _)| i)
+                .or_else(|| {
+                    diagnostics.push(Diagnostic::new(
+                        number,
+                        t.column,
+                        format!("unknown chart '{}'", t.text),
+                    ));
+                    None
+                }),
+            None => Some(0),
+        };
+        if let Some(i) = index {
+            chart.settings.orient = Some(Orientation::Asc(i));
+            if let Some(c) = collectors.get(i).filter(|c| !c.asc_declared) {
+                diagnostics.push(Diagnostic::new(
+                    number,
+                    asc.column,
+                    format!("orient asc requires ASC or H1 in chart '{}'", c.wheel.name),
+                ));
+            }
         }
     }
-    chart.title = chart.settings.title.clone().or_else(|| wheel.title.clone());
-    chart.wheels.push(wheel);
-    if layer_line.is_some() {
-        aspects::validate(pending, &mut layer, &chart, &mut diagnostics);
-        chart.layers.push(layer);
+    chart.wheels = collectors
+        .into_iter()
+        .map(|c| c.finish(&mut diagnostics))
+        .collect();
+    chart.title = chart
+        .settings
+        .title
+        .clone()
+        .or_else(|| match chart.wheels.as_slice() {
+            [wheel] => wheel.title.clone(),
+            _ => None,
+        });
+    for mut block in layers {
+        aspects::validate(
+            block.pending,
+            &mut block.layer,
+            &chart,
+            &mut diagnostics,
+            block.valid,
+        );
+        chart.layers.push(block.layer);
     }
     if diagnostics.is_empty() {
         chart.aspects = crate::aspects::resolve(&chart);
@@ -222,9 +291,45 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
     }
 }
 
+#[derive(Default)]
+struct LayerBlock<'a> {
+    layer: Layer,
+    keys: Keys,
+    pending: Vec<aspects::Pending<'a>>,
+    valid: bool,
+}
+
 impl Collector {
     fn item<'a>(&mut self, line: &mut Line<'a, '_>, first: Token<'a>, key: &str) {
         let before = line.diagnostics.len();
+        match key {
+            "accent" | "label" | "ref" => {
+                line.unique(first, key, "setting", &mut self.keys);
+                match key {
+                    "label" => self.wheel.label = line.required_text(first),
+                    "ref" => self.wheel.reference = line.required_text(first),
+                    _ => {
+                        let t = line.argument(first);
+                        if t.text.len() == 7
+                            && t.text
+                                .strip_prefix('#')
+                                .is_some_and(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
+                        {
+                            self.wheel.accent = Some(t.text.into());
+                        } else {
+                            line.error(t.column, "expected accent colour #RRGGBB");
+                        }
+                        line.finish(key);
+                    }
+                }
+                return;
+            }
+            "houses" | "angles" | "asc-dsc" | "mc-ic" | "labels" => {
+                line.display(first, key, &mut self.wheel.display, &mut self.keys);
+                return;
+            }
+            _ => {}
+        }
         if matches!(key, "asc" | "h1") {
             self.asc_declared = true;
         }
@@ -730,7 +835,7 @@ mod tests {
         assert_errors("%% comment\n  Sun 143", &[(2, 3, "expected 'chart'")]);
         assert_errors(
             "chart\n\tCHART \"duplicate\"",
-            &[(2, 2, "only one chart is allowed in v0.4")],
+            &[(2, 2, "the short form is allowed only for a single chart")],
         );
         assert_errors("chart\t\"é %% still title", &[(1, 7, "unterminated title")]);
         assert_errors(

@@ -18,7 +18,12 @@ fn blocks_and_references() {
             "'natal' is no longer supported; write 'chart' instead",
         ),
         ("settings\nend", 2, 4, "expected 'chart'"),
-        ("chart\n chart", 2, 2, "only one chart is allowed in v0.4"),
+        (
+            "chart\n chart",
+            2,
+            2,
+            "the short form is allowed only for a single chart",
+        ),
         (
             "chart\n settings\nend",
             2,
@@ -233,10 +238,7 @@ fn houses_and_angles() {
 fn document_metadata() {
     let s="settings\ntitle \"\"\ntheme Iris\ncanvas 900\norient asc x_2\nhouses off\nangles off\nasc-dsc on\nmc-ic off\nlabels on\nend\nchart \"Anna\" as X_2\nhouse-system \"A %% & B\"\nnode true\nlilith osculating\nLilith 3 R\nASC 4 Leo\nend\naspects x_2\nmode auto\nend";
     let c = parse(s).unwrap();
-    assert_eq!(
-        c.settings.orient,
-        Some(Orientation::Asc(Some("X_2".into())))
-    );
+    assert_eq!(c.settings.orient, Some(Orientation::Asc(0)));
     assert_eq!(c.settings.asc_dsc, Some(true));
     assert_eq!(c.settings.theme.as_deref(), Some("iris"));
     assert_eq!(c.wheels[0].title.as_deref(), Some("Anna"));

@@ -1,0 +1,15 @@
+settings
+orient asc b
+end
+chart as A
+ASC 0
+SUN 0
+end
+chart as b
+MAR 37.5
+end
+aspects a and b
+MAR -0- SUN
+SUN -90- MAR
+SUN -60- MAR
+end

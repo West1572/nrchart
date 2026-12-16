@@ -1,0 +1,7 @@
+1:1: expected 'end' for 'chart'
+2:10: duplicate chart 'AB' (first defined on line 1)
+4:9: unknown chart 'x'
+4:15: unknown chart 'Y'
+7:15: invalid chart name ''
+9:16: aspect layer names chart 'AB' twice
+11:12: unexpected 'a' after aspects

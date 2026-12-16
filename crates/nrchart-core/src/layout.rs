@@ -65,14 +65,17 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
     let data = chart.wheels.first();
     let wheel = WheelLayout {
         origin: match chart.settings.orient {
-            Some(crate::Orientation::Asc(_)) => data
+            Some(crate::Orientation::Asc(index)) => chart
+                .wheels
+                .get(index)
                 .and_then(|w| w.asc.as_ref())
                 .map_or(0.0, |asc| asc.longitude.degrees()),
             _ => 0.0,
         },
         ..WheelLayout::DEFAULT
     };
-    let houses = data.and_then(|w| houses::layout(w, &chart.settings, &wheel, theme));
+    let houses =
+        data.and_then(|w| houses::layout(w, &w.effective_display(&chart.settings), &wheel, theme));
     let padding = houses.as_ref().map_or(0.0, HouseLayout::padding);
 
     let size = 2.0 * (CENTER + padding);
@@ -108,7 +111,7 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
     let rings = chart
         .wheels
         .first()
-        .map(|w| Ring::new(w, &wheel, chart.settings.labels.unwrap_or(true)))
+        .map(|w| Ring::new(w, &wheel, w.effective_display(&chart.settings).labels))
         .into_iter()
         .collect();
     let aspects =
