@@ -1,0 +1,11 @@
+settings
+  labels off
+end
+chart
+  H1 120
+  H2 150
+  H3 180
+  H4 210
+  H5 240
+  H6 270
+  MER 131 R

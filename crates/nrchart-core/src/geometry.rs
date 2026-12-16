@@ -2,7 +2,7 @@
 
 /// Layer radii in SVG units, from the outside of the wheel inward.
 pub struct WheelLayout {
-    /// Longitude at nine o'clock (the Ascendant when houses are present).
+    /// Longitude at nine o'clock (Aries by default, or the resolved Ascendant).
     pub origin: f64,
     /// Outer edge of the zodiac band.
     pub band_outer: f64,

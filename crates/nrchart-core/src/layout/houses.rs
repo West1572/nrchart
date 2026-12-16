@@ -1,7 +1,7 @@
 use super::{Point, Segment, WheelLayout, CENTER};
-use crate::{geometry::spread, theme::Style, Houses};
+use crate::{geometry::spread, theme::Style, Settings, Wheel};
 const NAMES: [&str; 12] = [
-    "Asc", "II", "III", "IC", "V", "VI", "Dsc", "VIII", "IX", "MC", "XI", "XII",
+    "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII",
 ];
 
 const TICK_EXTENSION: f64 = 22.0;
@@ -11,7 +11,7 @@ const MARKER_TO_LABEL: f64 = 32.0;
 const LABEL_RADIUS: f64 = WheelLayout::DEFAULT.band_outer + MARKER_OFFSET + MARKER_TO_LABEL;
 // Half-diagonal of a 40 × 18 box for VIII and two raised digits at 13/9 px.
 const LABEL_CLEARANCE: f64 = 22.0;
-pub(super) const PADDING: f64 = LABEL_RADIUS + LABEL_CLEARANCE + 6.0 - CENTER;
+const PADDING: f64 = LABEL_RADIUS + LABEL_CLEARANCE + 6.0 - CENTER;
 // At the label radius an 8° gap gives a chord over 49 px.
 const LABEL_GAP: f64 = 8.0;
 
@@ -31,15 +31,8 @@ pub(crate) enum Stroke {
     Cusp(Segment),
 }
 pub(crate) enum AxisMarker {
-    Arrow {
-        tip: Point,
-        edge: Point,
-        height: f64,
-    },
-    Circle {
-        center: Point,
-        radius: f64,
-    },
+    Arrow { tip: Point, base: Segment },
+    Circle { center: Point, radius: f64 },
 }
 pub(crate) struct Label {
     pub name: &'static str,
@@ -47,62 +40,121 @@ pub(crate) struct Label {
     pub position: Point,
 }
 
-pub(super) fn layout(houses: &Houses, layout: &WheelLayout, theme: &Style) -> HouseLayout {
-    let cusps: [_; 12] = std::array::from_fn(|i| houses.cusp(i + 1).unwrap());
+impl HouseLayout {
+    pub(super) fn padding(&self) -> f64 {
+        if !self.labels.is_empty() {
+            PADDING
+        } else {
+            // Reserve the outer marker disc or just the ticks, plus a margin.
+            let extent = if self.lines.iter().any(|l| l.marker.is_some()) {
+                MARKER_OFFSET + 7.0
+            } else {
+                TICK_EXTENSION
+            };
+            WheelLayout::DEFAULT.band_outer + extent + 6.0 - CENTER
+        }
+    }
+}
+
+pub(super) fn layout(
+    data: &Wheel,
+    settings: &Settings,
+    layout: &WheelLayout,
+    theme: &Style,
+) -> Option<HouseLayout> {
     let tick = layout.band_outer + TICK_EXTENSION;
     let marker = layout.band_outer + MARKER_OFFSET;
-
     let mut lines = Vec::new();
-    for (i, cusp) in cusps.iter().enumerate() {
-        // Each angle reaches the centre independently: opposite houses
-        // need not be exactly 180 degrees apart.
-        let at = |r| layout.point(r, cusp.degrees());
-
-        let (stroke, start, end) = match i + 1 {
-            1 => (Stroke::Asc, 0.0, marker),
-            7 => (Stroke::Asc, 0.0, tick),
-            10 => (Stroke::Mc, 0.0, marker - theme.mc_radius),
-            4 => (Stroke::Mc, 0.0, tick),
-            _ => (
-                Stroke::Cusp((at(layout.band_inner), at(layout.band_outer))),
-                layout.aspect,
-                tick,
-            ),
+    let mut ends = Vec::new();
+    let mut positions = Vec::new();
+    for (point, visible, names, asc) in [
+        (&data.asc, settings.asc_dsc, ["Asc", "Dsc"], true),
+        (&data.mc, settings.mc_ic, ["MC", "IC"], false),
+    ] {
+        let Some(point) = point
+            .as_ref()
+            .filter(|_| visible.or(settings.angles).unwrap_or(true))
+        else {
+            continue;
         };
-        let (x, y) = at(marker);
-        let marker = match i + 1 {
-            1 => Some(AxisMarker::Arrow {
-                tip: (x - theme.arrow_tip_offset, y),
-                edge: (theme.arrow_length, -theme.arrow_half_height),
-                height: 2.0 * theme.arrow_half_height,
-            }),
-            10 => Some(AxisMarker::Circle {
-                center: (x, y),
-                radius: theme.mc_radius,
-            }),
-            _ => None,
-        };
-        lines.push(HouseLine {
-            segment: (at(start), at(end)),
-            stroke,
-            marker,
-        });
+        ends.extend([point.exact.clone(), point.exact.opposite()]);
+        for (i, longitude) in [point.longitude, point.longitude.opposite()]
+            .into_iter()
+            .enumerate()
+        {
+            let at = |r| layout.point(r, longitude.degrees());
+            let (end, symbol) = if i == 1 {
+                (tick, None)
+            } else if asc {
+                let tip = at(marker + theme.arrow_tip_offset);
+                let (x, y) = at(marker + theme.arrow_tip_offset - theme.arrow_length);
+                // The base is perpendicular to the outward radius.
+                let (ux, uy) = at(1.0);
+                let dx = (uy - CENTER) * theme.arrow_half_height;
+                let dy = (CENTER - ux) * theme.arrow_half_height;
+                (
+                    marker,
+                    Some(AxisMarker::Arrow {
+                        tip,
+                        base: ((x - dx, y - dy), (x + dx, y + dy)),
+                    }),
+                )
+            } else {
+                (
+                    marker - theme.mc_radius,
+                    Some(AxisMarker::Circle {
+                        center: at(marker),
+                        radius: theme.mc_radius,
+                    }),
+                )
+            };
+            lines.push(HouseLine {
+                segment: (at(0.0), at(end)),
+                stroke: if asc { Stroke::Asc } else { Stroke::Mc },
+                marker: symbol,
+            });
+            positions.push((names[i], longitude));
+        }
     }
-    let display = spread(&cusps.map(|c| c.degrees()), LABEL_GAP);
 
-    let labels = NAMES
+    if let Some(houses) = data
+        .houses
+        .as_ref()
+        .filter(|_| settings.houses.unwrap_or(true))
+    {
+        for (i, name) in NAMES.into_iter().enumerate() {
+            // Distinct decimal angles can round to the same SVG coordinates.
+            if ends.contains(&houses.1[i]) {
+                continue;
+            }
+            let cusp = houses.0[i];
+            let at = |r| layout.point(r, cusp.degrees());
+            lines.push(HouseLine {
+                segment: (at(layout.aspect), at(tick)),
+                stroke: Stroke::Cusp((at(layout.band_inner), at(layout.band_outer))),
+                marker: None,
+            });
+            positions.push((name, cusp));
+        }
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    if !settings.labels.unwrap_or(true) {
+        positions.clear();
+    }
+    let longitudes: Vec<_> = positions.iter().map(|(_, p)| p.degrees()).collect();
+    let labels = positions
         .into_iter()
-        .zip(cusps)
-        .zip(display)
-        .map(|((name, cusp), longitude)| {
+        .zip(spread(&longitudes, LABEL_GAP))
+        .map(|((name, p), longitude)| {
             let (x, y) = layout.point(LABEL_RADIUS, longitude);
-
             Label {
                 name,
-                degree: cusp.degree_in_sign(),
+                degree: p.degree_in_sign(),
                 position: (x, y + 5.0),
             }
         })
         .collect();
-    HouseLayout { lines, labels }
+    Some(HouseLayout { lines, labels })
 }

@@ -1,0 +1,7 @@
+settings
+  orient asc natal
+end
+chart as natal
+  ASC 137
+  MC 28
+end

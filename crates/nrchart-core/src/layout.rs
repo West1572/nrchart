@@ -46,7 +46,7 @@ pub(crate) struct BodyLayout<'a> {
     pub control: Point,
     pub pointer_end: Point,
     pub glyph: Point,
-    pub label: Point,
+    pub label: Option<Point>,
     pub retrograde: Option<Point>,
 }
 
@@ -68,18 +68,18 @@ pub(crate) struct Logo {
 }
 
 pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
-    let houses = chart.wheels.first().and_then(|wheel| wheel.houses.as_ref());
+    let data = chart.wheels.first();
     let wheel = WheelLayout {
-        origin: houses
-            .and_then(|h| h.cusp(1))
-            .map_or(0.0, |asc| asc.degrees()),
+        origin: match chart.settings.orient {
+            Some(crate::Orientation::Asc(_)) => data
+                .and_then(|w| w.asc.as_ref())
+                .map_or(0.0, |asc| asc.longitude.degrees()),
+            _ => 0.0,
+        },
         ..WheelLayout::DEFAULT
     };
-    let padding = if houses.is_some() {
-        houses::PADDING
-    } else {
-        0.0
-    };
+    let houses = data.and_then(|w| houses::layout(w, &chart.settings, &wheel, theme));
+    let padding = houses.as_ref().map_or(0.0, HouseLayout::padding);
 
     let size = 2.0 * (CENTER + padding);
     let center = (CENTER, CENTER);
@@ -111,11 +111,10 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
             )
         })
         .collect();
-    let houses = houses.map(|h| houses::layout(h, &wheel, theme));
     let rings = chart
         .wheels
         .first()
-        .map(|w| Ring::new(&w.placements, &wheel))
+        .map(|w| Ring::new(&w.placements, &wheel, chart.settings.labels.unwrap_or(true)))
         .into_iter()
         .collect();
     let logo = theme.show_logo.then(|| {
@@ -156,7 +155,7 @@ impl WheelLayout {
 }
 
 impl<'a> Ring<'a> {
-    fn new(placements: &'a [Placement], wheel: &WheelLayout) -> Self {
+    fn new(placements: &'a [Placement], wheel: &WheelLayout, labels: bool) -> Self {
         let mut ring = Self {
             glyph_radius: wheel.planet_glyph,
             label_radius: wheel.label,
@@ -173,7 +172,7 @@ impl<'a> Ring<'a> {
                 control: wheel.point(wheel.band_inner, display),
                 pointer_end: wheel.point(ring.glyph_radius + 13.0, display),
                 glyph: wheel.point(ring.glyph_radius, display),
-                label: (x, y + 3.0),
+                label: labels.then_some((x, y + 3.0)),
                 retrograde: placement.retrograde.then_some((x, y + 14.0)),
             });
         }
@@ -299,6 +298,80 @@ mod tests {
         assert_eq!(glyph, (227.5, 300.0));
     }
 
+    const GRID: &str = "chart\nH1 30\nH2 60\nH3 90\nH4 120\nH5 150\nH6 180\n";
+
+    #[test]
+    fn orientation_uses_resolved_asc_even_when_hidden() {
+        let chart = parse(GRID).unwrap();
+        let l = layout(&chart, &NEOREGUL);
+        assert_eq!(l.wheel.origin, 0.0);
+        let explicit = parse(&format!(
+            "settings\norient asc\nhouses off\nangles off\nend\n{GRID}ASC 47"
+        ))
+        .unwrap();
+        let l = layout(&explicit, &NEOREGUL);
+        assert_eq!(l.wheel.origin, 47.0);
+        assert!(l.houses.is_none());
+        assert_eq!(l.canvas, (600.0, 600.0));
+    }
+
+    #[test]
+    fn only_exact_axis_matches_replace_cusps_on_both_sides() {
+        for (asc, count) in [("0 Gem", 12), ("60.0000000000000000001", 14)] {
+            let chart = parse(&format!("{GRID}ASC {asc}")).unwrap();
+            let houses = layout(&chart, &NEOREGUL).houses.unwrap();
+            assert_eq!(houses.lines.len(), count);
+            assert_eq!(houses.labels.len(), count);
+            for name in ["II", "VIII"] {
+                assert_eq!(
+                    houses.labels.iter().any(|label| label.name == name),
+                    count == 14
+                );
+            }
+            for name in ["I", "VII", "Asc", "Dsc", "MC", "IC"] {
+                assert!(houses.labels.iter().any(|label| label.name == name));
+            }
+        }
+    }
+
+    #[test]
+    fn individual_switches_override_angles_in_either_order() {
+        for switches in [
+            "asc-dsc off\nangles on",
+            "angles on\nasc-dsc off",
+            "angles off\nmc-ic on",
+            "mc-ic on\nangles off",
+        ] {
+            let chart = parse(&format!("settings\n{switches}\nend\n{GRID}")).unwrap();
+            let houses = layout(&chart, &NEOREGUL).houses.unwrap();
+            let names: Vec<_> = houses.labels.iter().map(|l| l.name).collect();
+            assert_eq!(
+                names,
+                ["MC", "IC", "I", "II", "III", "V", "VI", "VII", "VIII", "IX", "XI", "XII"]
+            );
+            assert_eq!(
+                houses.lines.iter().filter(|l| l.marker.is_some()).count(),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn single_asc_rotates_arrow_and_retains_retrograde_without_labels() {
+        let chart = parse("settings\nlabels off\nend\nchart\nASC 90\nMER 12 R").unwrap();
+        let l = layout(&chart, &NEOREGUL);
+        let houses = l.houses.unwrap();
+        assert_eq!(houses.lines.len(), 2);
+        assert!(houses.labels.is_empty());
+        let Some(AxisMarker::Arrow { tip, base }) = houses.lines[0].marker else {
+            panic!()
+        };
+        assert_eq!(tip, (300.0, 629.0));
+        assert_eq!(base, ((293.0, 614.0), (307.0, 614.0)));
+        let body = &l.rings[0].bodies[0];
+        assert!(body.label.is_none() && body.retrograde.is_some());
+    }
+
     #[test]
     fn houses_rotate_about_the_same_center() {
         let chart = parse(include_str!("../../../examples/houses.nrchart")).unwrap();
@@ -309,7 +382,7 @@ mod tests {
         let houses = l.houses.unwrap();
         assert_eq!(houses.lines[0].segment, (l.center, (-24.0, 300.0)));
         assert!(matches!(
-            houses.lines[9].marker,
+            houses.lines[2].marker,
             Some(AxisMarker::Circle { .. })
         ));
         assert_eq!(houses.labels.len(), 12);
