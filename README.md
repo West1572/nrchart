@@ -295,4 +295,4 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ## Trademarks
 
-"NeoRegul" is a trademark of its owner. The name is outside the MIT and Apache-2.0 licences and may not be used, copied or modified without written permission.
+"NeoRegul" and the NeoRegul logo (lion and sun) are trademarks of their owner. They are not covered by the MIT or Apache-2.0 licence and may not be used, copied or modified without written permission.
