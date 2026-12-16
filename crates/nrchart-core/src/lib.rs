@@ -24,4 +24,4 @@ pub mod geometry;
 mod render;
 mod theme;
 
-pub use render::{render, render_chart};
+pub use render::{render, render_chart, render_with_options, RenderOptions};

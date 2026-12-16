@@ -5,29 +5,47 @@ use crate::geometry::{
 };
 use crate::glyphs::{body_fill, body_glyph, sign_glyph, ASPECT_PATHS};
 use crate::logo;
-use crate::theme::NEOREGUL;
+use crate::theme::{self, Style};
 use crate::{parse, AspectKind, BodyRef, Chart, Diagnostic, Sign};
 
 mod houses;
 
 const CENTER: f64 = 300.0;
-const SIGN_GLYPH_SCALE: f64 = 0.30;
-const PLANET_GLYPH_SCALE: f64 = 0.25;
-const GLYPH_STROKE: f64 = 1.8;
 
-/// Parses NRChart source and renders a standalone SVG, or returns the parse diagnostics.
+/// Overrides for a single render.
+#[derive(Clone, Debug, Default)]
+pub struct RenderOptions {
+    /// Theme name. Defaults to `neoregul`, currently the only available theme.
+    pub theme: Option<String>,
+}
+
+/// Parses and renders a standalone SVG with the default options.
 pub fn render(source: &str) -> Result<String, Vec<Diagnostic>> {
-    parse(source).map(|chart| render_chart(&chart))
+    render_with_options(source, &RenderOptions::default())
+}
+
+/// Renders with explicit options. Invalid options are reported at line 1, column 1.
+pub fn render_with_options(
+    source: &str,
+    options: &RenderOptions,
+) -> Result<String, Vec<Diagnostic>> {
+    let chart = parse(source)?;
+    let style = theme::resolve(options.theme.as_deref()).map_err(|error| vec![error])?;
+    Ok(render_styled(&chart, style))
 }
 
 /// Renders a chart as a standalone SVG using the neoregul theme.
 pub fn render_chart(chart: &Chart) -> String {
+    render_styled(chart, &theme::NEOREGUL)
+}
+
+fn render_styled(chart: &Chart, theme: &Style) -> String {
     let mut svg = String::new();
-    write_chart(&mut svg, chart).expect("writing to a String cannot fail");
+    write_chart(&mut svg, chart, theme).expect("writing to a String cannot fail");
     svg
 }
 
-fn write_chart(svg: &mut String, chart: &Chart) -> fmt::Result {
+fn write_chart(svg: &mut String, chart: &Chart, theme: &Style) -> fmt::Result {
     let houses = chart.wheels.first().and_then(|wheel| wheel.houses.as_ref());
     let layout = &WheelLayout {
         origin: houses
@@ -67,29 +85,37 @@ fn write_chart(svg: &mut String, chart: &Chart) -> fmt::Result {
         svg.push_str("</title>\n");
     }
 
-    write_wheel(svg, layout)?;
+    if let Some(fill) = theme.canvas {
+        writeln!(
+            svg,
+            r#"<rect x="{start}" y="{start}" width="{size}" height="{size}" fill="{fill}"/>"#
+        )?;
+    }
+    write_wheel(svg, layout, theme)?;
     if let Some(houses) = houses {
-        houses::write_houses(svg, houses, layout)?;
+        houses::write_houses(svg, houses, layout, theme)?;
     }
     if let Some(wheel) = chart
         .wheels
         .first()
         .filter(|wheel| !wheel.placements.is_empty())
     {
-        write_planets(svg, wheel, layout)?;
+        write_planets(svg, wheel, layout, theme)?;
     }
     writeln!(
         svg,
         r#"<circle cx="{0}" cy="{0}" r="{1}" fill="none" stroke="{2}" stroke-width="{3}"/>"#,
         Number(CENTER),
         Number(layout.aspect),
-        NEOREGUL.divider,
-        Number(NEOREGUL.aspect_stroke_width)
+        theme.aspect_ring,
+        Number(theme.aspect_ring_width)
     )?;
     if !chart.aspects.is_empty() {
-        write_aspects(svg, chart, layout, houses.is_some())?;
+        write_aspects(svg, chart, layout, houses.is_some(), theme)?;
     }
-    write_logo(svg, layout.logo)?;
+    if theme.show_logo {
+        write_logo(svg, layout.logo, theme)?;
+    }
     writeln!(svg, "</svg>")
 }
 
@@ -98,8 +124,13 @@ fn write_aspects(
     chart: &Chart,
     layout: &WheelLayout,
     mask_gaps: bool,
+    theme: &Style,
 ) -> fmt::Result {
-    const GAP_RADIUS: f64 = 10.0;
+    let clearance = if theme.show_logo {
+        layout.logo + theme.gap_radius
+    } else {
+        0.0
+    };
     let mut markers = Vec::new();
     let longitude = |reference: BodyRef| {
         chart
@@ -110,7 +141,11 @@ fn write_aspects(
             .find(|p| p.body == reference.body)
             .map(|p| p.longitude.degrees())
     };
-    writeln!(svg, r#"<g id="aspects" stroke-width="1.2">"#)?;
+    writeln!(
+        svg,
+        r#"<g id="aspects" stroke-width="{}">"#,
+        Number(theme.chord_width)
+    )?;
     // Let the house overlay show through gaps instead of painting over it.
     if mask_gaps {
         writeln!(svg, r#"<g mask="url(#aspect-gaps)">"#)?;
@@ -120,10 +155,10 @@ fn write_aspects(
             // A manually constructed chart may contain unresolved references.
             continue;
         };
-        let color = match aspect.kind {
-            AspectKind::SemiSextile | AspectKind::Quincunx => NEOREGUL.aspect_minor,
-            AspectKind::Square | AspectKind::Opposition => NEOREGUL.aspect_hard,
-            AspectKind::Sextile | AspectKind::Trine => NEOREGUL.aspect_soft,
+        let chord = match aspect.kind {
+            AspectKind::SemiSextile | AspectKind::Quincunx => theme.aspect_minor,
+            AspectKind::Square | AspectKind::Opposition => theme.aspect_hard,
+            AspectKind::Sextile | AspectKind::Trine => theme.aspect_soft,
             AspectKind::Conjunction => {
                 // Keep a half-turn positive to break ties counterclockwise.
                 let arc = (b - a).rem_euclid(360.0);
@@ -131,27 +166,32 @@ fn write_aspects(
                 dot(
                     svg,
                     layout.point(layout.aspect, a + arc / 2.0),
-                    3.5,
-                    NEOREGUL.aspect_soft,
+                    theme.conjunction_radius,
+                    theme.aspect_soft.color,
                 )?;
                 continue;
             }
         };
+        let color = chord.color;
         let from = layout.point(layout.aspect, a);
         let to = layout.point(layout.aspect, b);
-        writeln!(
+        write!(
             svg,
-            r#"<line x1="{}" y1="{}" x2="{}" y2="{}" stroke="{color}"/>"#,
+            r#"<line x1="{}" y1="{}" x2="{}" y2="{}" stroke="{color}""#,
             Number(from.0),
             Number(from.1),
             Number(to.0),
             Number(to.1)
         )?;
-        dot(svg, from, 2.5, color)?;
-        dot(svg, to, 2.5, color)?;
-        let position = aspect_position(from, to, layout.logo + GAP_RADIUS);
-        let alternate = (aspect.kind == AspectKind::Quincunx)
-            .then(|| aspect_position(to, from, layout.logo + GAP_RADIUS));
+        if let Some(dash) = chord.dash {
+            write!(svg, r#" stroke-dasharray="{dash}""#)?;
+        }
+        writeln!(svg, "/>")?;
+        dot(svg, from, theme.endpoint_radius, color)?;
+        dot(svg, to, theme.endpoint_radius, color)?;
+        let position = aspect_position(from, to, clearance);
+        let alternate =
+            (aspect.kind == AspectKind::Quincunx).then(|| aspect_position(to, from, clearance));
         markers.push((position, color, aspect.kind, alternate));
     }
     let gap_color = if mask_gaps {
@@ -163,7 +203,7 @@ fn write_aspects(
         )?;
         "black"
     } else {
-        NEOREGUL.disc
+        theme.glyph_gap
     };
     // Paint after all chords so later crossings cannot cut through a glyph.
     for i in 0..markers.len() {
@@ -177,13 +217,13 @@ fn write_aspects(
                     .enumerate()
                     .filter(|(j, _)| i != *j)
                     .map(|(_, &((a, b), ..))| (x - a).powi(2) + (y - b).powi(2))
-                    .fold((2.0 * GAP_RADIUS).powi(2), f64::min)
+                    .fold((2.0 * theme.gap_radius).powi(2), f64::min)
             };
             if space(other) > space(position) {
                 markers[i].0 = other;
             }
         }
-        dot(svg, markers[i].0, GAP_RADIUS, gap_color)?;
+        dot(svg, markers[i].0, theme.gap_radius, gap_color)?;
     }
     if mask_gaps {
         writeln!(svg, "</mask>")?;
@@ -192,9 +232,11 @@ fn write_aspects(
         let path = ASPECT_PATHS[usize::from(kind.angle() / 30)];
         writeln!(
             svg,
-            r#"<path transform="translate({} {}) scale(0.16) translate(-50 -50)" d="{path}" fill="none" stroke="{color}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>"#,
+            r#"<path transform="translate({} {}) scale({}) translate(-50 -50)" d="{path}" fill="none" stroke="{color}" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round"/>"#,
             Number(x),
-            Number(y)
+            Number(y),
+            Number(theme.aspect_scale),
+            Number(theme.aspect_glyph_width / theme.aspect_scale)
         )?;
     }
     writeln!(svg, "</g>")
@@ -225,8 +267,8 @@ fn dot(svg: &mut String, (x, y): (f64, f64), radius: f64, color: &str) -> fmt::R
     )
 }
 
-fn write_logo(svg: &mut String, radius: f64) -> fmt::Result {
-    circle(svg, radius, NEOREGUL.disc)?;
+fn write_logo(svg: &mut String, radius: f64, theme: &Style) -> fmt::Result {
+    circle(svg, radius, theme.disc)?;
     // Reserve padding around the mark and centre using the emitted scale.
     let scale = (radius / 140.0 * 100.0).round() / 100.0;
     writeln!(
@@ -236,21 +278,47 @@ fn write_logo(svg: &mut String, radius: f64) -> fmt::Result {
         Number(CENTER - logo::CENTER.1 * scale),
         Number(scale)
     )?;
-    writeln!(svg, r##"<path fill="#471D74" d="{}"/>"##, logo::LION)?;
-    writeln!(svg, r##"<path fill="#F9A632" d="{}"/>"##, logo::SUN)?;
+    writeln!(
+        svg,
+        r##"<path fill="{}" d="{}"/>"##,
+        theme.logo_lion,
+        logo::LION
+    )?;
+    writeln!(
+        svg,
+        r##"<path fill="{}" d="{}"/>"##,
+        theme.logo_sun,
+        logo::SUN
+    )?;
     writeln!(svg, "</g>")
 }
 
-fn write_wheel(svg: &mut String, layout: &WheelLayout) -> fmt::Result {
-    let theme = &NEOREGUL;
+fn write_wheel(svg: &mut String, layout: &WheelLayout, theme: &Style) -> fmt::Result {
     circle(svg, layout.band_outer, theme.band)?;
     // The full disc underlays the ticks and inner edge.
+    if let Some(fills) = theme.sector_fills {
+        let r = Number(layout.band_outer);
+        let c = Number(CENTER);
+        for (sign, fill) in Sign::ALL.into_iter().zip(fills) {
+            let start = sign.start_longitude();
+            let (x, y) = layout.point(layout.band_outer, start);
+            let (u, v) = layout.point(layout.band_outer, start + 30.0);
+            writeln!(
+                svg,
+                r#"<path fill="{fill}" d="M {c} {c} L {} {} A {r} {r} 0 0 0 {} {} Z"/>"#,
+                Number(x),
+                Number(y),
+                Number(u),
+                Number(v)
+            )?;
+        }
+    }
     circle(svg, layout.band_inner, theme.disc)?;
     writeln!(
         svg,
         r#"<g fill="none" stroke="{}" stroke-width="{}">"#,
         theme.divider,
-        Number(1.3)
+        Number(theme.divider_width)
     )?;
     for radius in [layout.band_outer, layout.band_inner] {
         circle(svg, radius, "none")?;
@@ -265,7 +333,13 @@ fn write_wheel(svg: &mut String, layout: &WheelLayout) -> fmt::Result {
     }
     svg.push_str("</g>\n");
 
-    glyph_group(svg, "signs", theme.sign_glyph, SIGN_GLYPH_SCALE)?;
+    glyph_group(
+        svg,
+        "signs",
+        theme.sign_glyph,
+        theme.sign_scale,
+        theme.sign_width,
+    )?;
     let sign_radius = (layout.band_outer + layout.band_inner) / 2.0;
     for sign in Sign::ALL {
         glyph(
@@ -273,7 +347,7 @@ fn write_wheel(svg: &mut String, layout: &WheelLayout) -> fmt::Result {
             sign_glyph(sign),
             None,
             layout.point(sign_radius, sign.start_longitude() + 15.0),
-            SIGN_GLYPH_SCALE,
+            theme.sign_scale,
         )?;
     }
     svg.push_str("</g>\n");
@@ -282,7 +356,7 @@ fn write_wheel(svg: &mut String, layout: &WheelLayout) -> fmt::Result {
         svg,
         r#"<g stroke="{}" stroke-width="{}">"#,
         theme.scale,
-        Number(0.65)
+        Number(theme.scale_width)
     )?;
     for degree in 0..360 {
         let length = match degree {
@@ -300,8 +374,12 @@ fn write_wheel(svg: &mut String, layout: &WheelLayout) -> fmt::Result {
     writeln!(svg, "</g>")
 }
 
-fn write_planets(svg: &mut String, wheel: &crate::Wheel, layout: &WheelLayout) -> fmt::Result {
-    let theme = &NEOREGUL;
+fn write_planets(
+    svg: &mut String,
+    wheel: &crate::Wheel,
+    layout: &WheelLayout,
+    theme: &Style,
+) -> fmt::Result {
     let exact: Vec<_> = wheel
         .placements
         .iter()
@@ -312,7 +390,7 @@ fn write_planets(svg: &mut String, wheel: &crate::Wheel, layout: &WheelLayout) -
         svg,
         r#"<g stroke="{}" stroke-width="{}">"#,
         theme.pointer,
-        Number(0.85)
+        Number(theme.pointer_width)
     )?;
     for (&exact, &display) in exact.iter().zip(&display) {
         let (x1, y1) = layout.point(layout.band_inner, exact);
@@ -333,23 +411,30 @@ fn write_planets(svg: &mut String, wheel: &crate::Wheel, layout: &WheelLayout) -
     }
     svg.push_str("</g>\n");
 
-    glyph_group(svg, "planets", theme.planet_glyph, PLANET_GLYPH_SCALE)?;
+    glyph_group(
+        svg,
+        "planets",
+        theme.planet_glyph,
+        theme.planet_scale,
+        theme.planet_width,
+    )?;
     for (placement, &longitude) in wheel.placements.iter().zip(&display) {
         glyph(
             svg,
             body_glyph(placement.body),
             body_fill(placement.body).map(|path| (path, theme.planet_glyph)),
             layout.point(layout.planet_glyph, longitude),
-            PLANET_GLYPH_SCALE,
+            theme.planet_scale,
         )?;
     }
     svg.push_str("</g>\n");
 
     writeln!(
         svg,
-        r#"<g fill="{}" font-family="Montserrat, 'Open Sans', sans-serif" font-size="{}" text-anchor="middle">"#,
+        r#"<g fill="{}" font-family="{}" font-size="{}" text-anchor="middle">"#,
         theme.label,
-        Number(9.5)
+        theme.font_family,
+        Number(theme.label_size)
     )?;
     for (placement, &longitude) in wheel.placements.iter().zip(&display) {
         let (x, y) = layout.point(layout.label, longitude);
@@ -359,7 +444,7 @@ fn write_planets(svg: &mut String, wheel: &crate::Wheel, layout: &WheelLayout) -
             r#"<text x="{}" y="{}" textLength="{}" lengthAdjust="spacingAndGlyphs">{:02}°{:02}′</text>"#,
             Number(x),
             Number(y + 3.0),
-            Number(25.0),
+            Number(theme.label_length),
             placement.longitude.degree_in_sign(),
             placement.longitude.minute(),
         )?;
@@ -401,11 +486,11 @@ fn line(svg: &mut String, (x1, y1): (f64, f64), (x2, y2): (f64, f64)) -> fmt::Re
     )
 }
 
-fn glyph_group(svg: &mut String, id: &str, stroke: &str, scale: f64) -> fmt::Result {
+fn glyph_group(svg: &mut String, id: &str, stroke: &str, scale: f64, width: f64) -> fmt::Result {
     writeln!(
         svg,
         r#"<g id="{id}" fill="none" stroke="{stroke}" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round">"#,
-        Number(GLYPH_STROKE / scale)
+        Number(width / scale)
     )
 }
 
@@ -458,6 +543,31 @@ mod tests {
     use super::*;
 
     const EXAMPLE: &str = include_str!("../../../examples/example.nrchart");
+
+    #[test]
+    fn default_and_explicit_neoregul_match_render_chart() {
+        let expected = render_chart(&parse(EXAMPLE).unwrap());
+        let mut options = RenderOptions::default();
+        assert_eq!(options.theme, None);
+        assert_eq!(render_with_options(EXAMPLE, &options).unwrap(), expected);
+        options.theme = Some("neoregul".into());
+        assert_eq!(render_with_options(EXAMPLE, &options).unwrap(), expected);
+    }
+
+    #[test]
+    fn unknown_theme_lists_available_names() {
+        let options = RenderOptions {
+            theme: Some("missing".into()),
+        };
+        assert_eq!(
+            render_with_options(EXAMPLE, &options).unwrap_err(),
+            vec![Diagnostic::new(
+                1,
+                1,
+                "unknown theme 'missing'; available themes: neoregul"
+            )]
+        );
+    }
 
     // Check the XML subset the renderer emits: one root, balanced tags,
     // double-quoted attributes, and the five predefined entities.
