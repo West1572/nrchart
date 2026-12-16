@@ -78,6 +78,7 @@ pub(super) fn validate(
     chart: &Chart,
     errors: &mut Vec<Diagnostic>,
 ) {
+    let mut orbs = BTreeMap::new();
     let mut pairs = BTreeMap::new();
     let global = &chart.settings.filter;
 
@@ -136,7 +137,11 @@ pub(super) fn validate(
             ));
             continue;
         }
-        if let Err(message) = crate::aspects::validate_orb(a, b, kind, global, &layer.filter) {
+        pairs.insert(key, line);
+        let orb = orbs
+            .entry(kind)
+            .or_insert_with(|| crate::aspects::Orb::new(kind, global, &layer.filter));
+        if let Err(message) = crate::aspects::validate_orb(a, b, kind, orb) {
             errors.push(Diagnostic::new(
                 line,
                 operator.column,
@@ -144,7 +149,6 @@ pub(super) fn validate(
             ));
             continue;
         }
-        pairs.insert(key, line);
         let aspect = Aspect {
             id: layer.lines.len(),
             line,

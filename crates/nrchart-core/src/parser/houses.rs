@@ -42,10 +42,11 @@ impl Declarations {
             }
         }
         let position = line.next_token();
-        if let Some((longitude, retrograde)) = line.position(code, position) {
-            if let Some(r) = retrograde {
-                line.error(r.column, "a house cusp cannot be retrograde");
-            }
+        let (longitude, retrograde) = line.position(code, position);
+        if let Some(r) = retrograde {
+            line.error(r.column, "a house cusp cannot be retrograde");
+        }
+        if let Some(longitude) = longitude {
             if n <= 6
                 && !line
                     .diagnostics
@@ -75,7 +76,9 @@ impl Declarations {
             let (_, origin) = self.cusps.iter().flatten().next().unwrap();
             let (prior, previous) = self.cusps[prev - 1].as_ref().unwrap();
             if !self.zodiac_error && !exact.follows(previous, origin) {
-                let message = if let Some((first, _)) =
+                let message = if &exact == previous {
+                    format!("cusp of 'H{n}' ({}) coincides with 'H{prev}' ({}); every house must span more than 0°", label(value), label(*prior))
+                } else if let Some((first, _)) =
                     self.cusps[0].as_ref().filter(|(_, angle)| *angle == exact)
                 {
                     format!("cusp of 'H{n}' ({}) coincides with 'H1' ({}); every house must span more than 0°", label(value), label(*first))

@@ -1,12 +1,30 @@
 //! Resolve immutable declarations before layout.
 use crate::{exact::Angle, Aspect, AspectKind, Body, BodyRef, Chart, Filter, Layer, Mode, Wheel};
 
-fn orb(kind: AspectKind, global: &Filter, local: &Filter) -> String {
-    local
-        .orb(kind)
-        .or_else(|| global.orb(kind))
-        .map(str::to_owned)
-        .unwrap_or_else(|| kind.orb().to_string())
+pub(crate) struct Orb {
+    limit: Angle,
+    display: String,
+}
+
+impl Orb {
+    pub(crate) fn new(kind: AspectKind, global: &Filter, local: &Filter) -> Self {
+        let display = match local.orb(kind).or_else(|| global.orb(kind)) {
+            Some(raw) => {
+                let (whole, fraction) = raw.split_once('.').unwrap_or((raw, ""));
+                let whole = whole.trim_start_matches('0');
+                let whole = if whole.is_empty() { "0" } else { whole };
+                match fraction.trim_end_matches('0') {
+                    "" => whole.to_owned(),
+                    digits => format!("{whole}.{digits}"),
+                }
+            }
+            None => kind.orb().to_string(),
+        };
+        Self {
+            limit: Angle::new(&display, 0),
+            display,
+        }
+    }
 }
 
 fn allowed(kind: AspectKind, global: &Filter, local: &Filter) -> bool {
@@ -17,17 +35,15 @@ fn allowed(kind: AspectKind, global: &Filter, local: &Filter) -> bool {
         .is_none_or(|kinds| kinds.contains(&kind))
 }
 
-// Validate before the parser registers the pair, even for hidden lines.
 pub(crate) fn validate_orb(
     a: &Angle,
     b: &Angle,
     kind: AspectKind,
-    global: &Filter,
-    local: &Filter,
+    orb: &Orb,
 ) -> Result<(), String> {
-    let limit = orb(kind, global, local);
     let separation = a.separation(b);
-    if separation.difference(&Angle::new("0", kind.angle().into())) > Angle::new(&limit, 0) {
+    if separation.difference(&Angle::new("0", kind.angle().into())) > orb.limit {
+        let limit = &orb.display;
         return Err(format!(
             "is {}° apart; expected {}° ± {limit}°",
             separation.rounded_degrees(),
@@ -73,7 +89,7 @@ fn search([left, right]: [&Wheel; 2], layer: &Layer, global: &Filter, result: &m
             (
                 kind,
                 Angle::new("0", kind.angle().into()),
-                Angle::new(&orb(kind, global, &layer.filter), 0),
+                Orb::new(kind, global, &layer.filter).limit,
             )
         })
         .collect();
