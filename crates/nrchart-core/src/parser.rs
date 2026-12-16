@@ -53,7 +53,7 @@ pub fn parse(source: &str) -> Result<Chart, Vec<Diagnostic>> {
     for (i, source) in source.lines().enumerate() {
         let mut line = Line {
             number: i + 1,
-            source,
+            column: 1,
             rest: source,
             diagnostics: &mut diagnostics,
         };
@@ -229,7 +229,7 @@ impl Collector {
             self.asc_declared = true;
         }
         line.skip_spaces();
-        let rest = line.rest;
+        let (rest, column) = (line.rest, line.column);
         let second = line.next_token().filter(|_| key != "house-system");
         if let Some(op) = second.filter(|t| malformed_operator(t.text, line.rest)) {
             if op.text.starts_with('-') && op.text.ends_with('-') && op.text.len() > 2 {
@@ -242,7 +242,7 @@ impl Collector {
             }
             return;
         }
-        line.rest = rest;
+        (line.rest, line.column) = (rest, column);
         if self.houses.parse_line(line, first) {
             return;
         }
@@ -250,10 +250,11 @@ impl Collector {
             let name = key.to_ascii_uppercase();
             line.unique(first, &name, "angle", &mut self.keys);
             let pos = line.next_token();
-            if let Some(((longitude, exact), r)) = line.position(first, pos) {
-                if let Some(r) = r {
-                    line.error(r.column, format!("{name} cannot be retrograde"));
-                }
+            let (longitude, r) = line.position(first, pos);
+            if let Some(r) = r {
+                line.error(r.column, format!("{name} cannot be retrograde"));
+            }
+            if let Some((longitude, exact)) = longitude {
                 if line.diagnostics.len() == before {
                     let point = Some(Point {
                         longitude,
@@ -319,40 +320,41 @@ impl Token<'_> {
 
 struct Line<'a, 'd> {
     number: usize,
-    source: &'a str,
+    column: usize,
     rest: &'a str,
     diagnostics: &'d mut Vec<Diagnostic>,
 }
 
 impl<'a> Line<'a, '_> {
-    fn column(&self) -> usize {
-        self.source[..self.source.len() - self.rest.len()]
-            .chars()
-            .count()
-            + 1
+    fn advance(&mut self, bytes: usize) {
+        self.column += self.rest[..bytes].chars().count();
+        self.rest = &self.rest[bytes..];
     }
 
     fn skip_spaces(&mut self) {
-        self.rest = self.rest.trim_start_matches([' ', '\t']);
+        self.advance(self.rest.len() - self.rest.trim_start_matches([' ', '\t']).len());
     }
 
     fn next_token(&mut self) -> Option<Token<'a>> {
         self.skip_spaces();
-        let before_comment = self
+        let end = self
             .rest
-            .split_once("%%")
-            .map_or(self.rest, |(text, _)| text);
-        let end = before_comment
-            .find([' ', '\t'])
-            .unwrap_or(before_comment.len());
+            .bytes()
+            .enumerate()
+            .find_map(|(i, b)| {
+                (matches!(b, b' ' | b'\t')
+                    || (b == b'%' && self.rest.as_bytes().get(i + 1) == Some(&b'%')))
+                .then_some(i)
+            })
+            .unwrap_or(self.rest.len());
         if end == 0 {
             return None;
         }
         let token = Token {
             text: &self.rest[..end],
-            column: self.column(),
+            column: self.column,
         };
-        self.rest = &self.rest[end..];
+        self.advance(end);
         Some(token)
     }
 
@@ -391,7 +393,8 @@ impl<'a> Line<'a, '_> {
             self.error(first.column, format!("unknown body '{}'", first.text));
         }
 
-        let ((longitude, exact), retrograde) = self.position(first, position)?;
+        let (position, retrograde) = self.position(first, position);
+        let (longitude, exact) = position?;
         if self.diagnostics.len() != before {
             return None;
         }
@@ -409,10 +412,10 @@ impl<'a> Line<'a, '_> {
         &mut self,
         first: Token<'a>,
         position: Option<Token<'a>>,
-    ) -> Option<((Longitude, Angle), Option<Token<'a>>)> {
+    ) -> (Option<(Longitude, Angle)>, Option<Token<'a>>) {
         let Some(position) = position else {
             self.error(first.end_column(), "expected position");
-            return None;
+            return (None, None);
         };
         let mut suffix = self.next_token();
         let longitude = if position.text.contains(['°', '\'', '′']) {
@@ -455,7 +458,7 @@ impl<'a> Line<'a, '_> {
             self.trailing(token, "placement");
         }
 
-        Some((longitude?, retrograde))
+        (longitude, retrograde)
     }
 
     fn sign(&mut self, suffix: &mut Option<Token<'a>>, missing_column: usize) -> Option<Sign> {
@@ -581,13 +584,17 @@ fn source_minutes(text: &str) -> u32 {
 }
 
 fn colon_suggestion(text: &str) -> String {
+    let decimal = |part: &str| match part.split_once('.') {
+        Some((whole, fraction)) => ascii_digits(whole) && ascii_digits(fraction),
+        None => ascii_digits(part),
+    };
     let stripped = text.trim_end_matches(['\'', '′']);
     if let Some((degree, minute)) = stripped.split_once(['°', ':']) {
-        if ascii_digits(degree) && (minute.is_empty() || ascii_digits(minute)) {
+        if ascii_digits(degree) && (minute.is_empty() || decimal(minute)) {
             return format!("{degree}:{}", if minute.is_empty() { "00" } else { minute });
         }
     }
-    if ascii_digits(stripped) {
+    if decimal(stripped) {
         return format!("0:{stripped}");
     }
     "D:M".into()
@@ -895,6 +902,7 @@ mod tests {
         for (position, suggestion) in [
             ("23°15'", "23:15"),
             ("23°15′", "23:15"),
+            ("23°15.5′", "23:15.5"),
             ("4°02", "4:02"),
             ("4°", "4:00"),
             ("1:2′", "1:2"),
@@ -913,5 +921,81 @@ mod tests {
             );
         }
         assert_errors("chart\nSUN 23:15", &[(2, 10, "expected sign")]);
+    }
+
+    #[test]
+    fn prohibited_retrograde_survives_invalid_positions() {
+        for (input, column, message) in [
+            ("ASC 360 R", 9, "ASC cannot be retrograde"),
+            ("H1 30 Ari R", 11, "a house cusp cannot be retrograde"),
+            ("MC 23°15′ Leo R extra", 15, "MC cannot be retrograde"),
+        ] {
+            let errors = parse(&format!("chart\n{input}")).unwrap_err();
+            assert!(errors.contains(&Diagnostic::new(2, column, message)));
+            assert!(errors.iter().any(|e| e.line == 2 && e.column < column));
+        }
+    }
+
+    #[test]
+    fn coincident_adjacent_cusps_after_first() {
+        assert_errors("chart\nH1 0\nH2 30\nH3 30\nH4 90\nH5 120\nH6 150", &[(4,4,"cusp of 'H3' (0°00' Tau) coincides with 'H2' (0°00' Tau); every house must span more than 0°")]);
+    }
+
+    #[test]
+    fn out_of_orb_pair_still_counts() {
+        assert_errors(
+            "chart\nSUN 0\nLUN 90\naspects A\nSUN -60- LUN\nLUN -90- SUN\nend",
+            &[
+                (
+                    5,
+                    5,
+                    "aspect 'SUN' -60- 'LUN' is 90° apart; expected 60° ± 10°",
+                ),
+                (
+                    6,
+                    1,
+                    "duplicate aspect 'LUN'–'SUN' (first defined on line 5)",
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn quoted_text_rejects_bare_cr() {
+        for (source, line, column) in [
+            ("chart \"é\rb\"", 1, 9),
+            ("settings\ntitle \"a\rb\"\nend\nchart", 2, 9),
+            ("chart\nhouse-system \"a\rb\"", 2, 16),
+        ] {
+            assert_errors(source, &[(line, column, "line break in quoted text")]);
+        }
+        parse("chart \"a%%b\"\r\nhouse-system \"c\"\r\n").unwrap();
+    }
+
+    #[test]
+    fn long_kind_list_keeps_unicode_columns_and_attached_comments() {
+        let source = format!(
+            "settings\nkinds é {}0%%ignored\nend\nchart",
+            "0 ".repeat(20000)
+        );
+        let errors = parse(&source).unwrap_err();
+        assert_eq!(errors.len(), 20001);
+        assert_eq!(
+            errors.last().unwrap(),
+            &Diagnostic::new(2, 40009, "duplicate aspect kind '0'")
+        );
+    }
+
+    #[test]
+    fn long_zero_orb_does_not_expand_diagnostics() {
+        let source = format!(
+            "chart\nSUN 0\nLUN 90\nMAR 91\naspects A\norb all 0.{}\nSUN -60- MAR\n{}end",
+            "0".repeat(10000),
+            "SUN -60- LUN\n".repeat(100)
+        );
+        let errors = parse(&source).unwrap_err();
+        assert_eq!(errors.len(), 101);
+        assert!(errors[0].message.ends_with("± 0°"));
+        assert!(errors.iter().map(|e| e.message.len()).sum::<usize>() < source.len());
     }
 }

@@ -28,11 +28,19 @@ impl<'a> Line<'a, '_> {
         self.skip_spaces();
         let quoted = self.rest.strip_prefix('"')?;
         let Some((text, rest)) = quoted.split_once('"') else {
-            self.error(self.column(), format!("unterminated {context}"));
-            self.rest = "";
+            self.error(self.column, format!("unterminated {context}"));
+            self.advance(self.rest.len());
             return None;
         };
-        self.rest = rest;
+        let column = self.column;
+        self.advance(self.rest.len() - rest.len());
+        if let Some((prefix, _)) = text.split_once('\r') {
+            self.error(
+                column + 1 + prefix.chars().count(),
+                "line break in quoted text",
+            );
+            return None;
+        }
         if !rest.is_empty() && !rest.starts_with([' ', '\t']) && !rest.starts_with("%%") {
             if let Some(t) = self.next_token() {
                 self.trailing(t, context);
