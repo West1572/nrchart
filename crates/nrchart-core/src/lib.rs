@@ -11,6 +11,7 @@ mod diagnostic;
 mod exact;
 #[doc(hidden)]
 pub mod glyphs;
+mod layout;
 mod logo;
 mod model;
 mod parser;
