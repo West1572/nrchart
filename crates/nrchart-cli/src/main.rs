@@ -9,7 +9,8 @@ use std::{
     process::ExitCode,
 };
 
-const RENDER_USAGE: &str = "Usage: nrchart render <INPUT> [-o <OUTPUT> | --output <OUTPUT>]";
+const RENDER_USAGE: &str =
+    "Usage: nrchart render <INPUT> [--theme <NAME>] [-o <OUTPUT> | --output <OUTPUT>]";
 const CHECK_USAGE: &str = "Usage: nrchart check <INPUT>";
 const INPUT_HELP: &str = "Use - as INPUT to read from stdin.";
 
@@ -21,7 +22,10 @@ enum Command<'a> {
 
 enum Action<'a> {
     Check,
-    Render { output: Option<&'a Path> },
+    Render {
+        output: Option<&'a Path>,
+        theme: Option<String>,
+    },
 }
 
 fn parse_args(args: &[OsString]) -> Result<Command<'_>, String> {
@@ -47,6 +51,7 @@ fn parse_args(args: &[OsString]) -> Result<Command<'_>, String> {
 
     let mut input = None;
     let mut output = None;
+    let mut theme = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         if command == "render" && (arg == "-o" || arg == "--output") {
@@ -58,6 +63,15 @@ fn parse_args(args: &[OsString]) -> Result<Command<'_>, String> {
                 .filter(|value| !is_flag(value))
                 .ok_or_else(|| format!("missing value after {arg:?}"))?;
             output = Some(Path::new(value));
+        } else if command == "render" && arg == "--theme" {
+            if theme.is_some() {
+                return Err("theme specified more than once".into());
+            }
+            let value = args
+                .next()
+                .filter(|v| !is_flag(v))
+                .ok_or("missing value after --theme")?;
+            theme = Some(value.to_str().ok_or("invalid theme name")?.to_owned());
         } else if is_flag(arg) {
             return Err(format!("unknown flag {arg:?}"));
         } else if input.is_some() {
@@ -69,7 +83,7 @@ fn parse_args(args: &[OsString]) -> Result<Command<'_>, String> {
 
     let input = input.ok_or("missing INPUT")?;
     let action = if command == "render" {
-        Action::Render { output }
+        Action::Render { output, theme }
     } else {
         Action::Check
     };
@@ -191,19 +205,27 @@ fn run(input: &Path, action: Action<'_>) -> ExitCode {
 
     let result = match action {
         Action::Check => nrchart_core::parse(&source).map(|_| ExitCode::SUCCESS),
-        Action::Render { output } => nrchart_core::render(&source).map(|svg| match output {
-            Some(path) => match write_svg(input_file.as_ref(), path, &svg) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) => io_error("write", &path.to_string_lossy(), error),
-            },
-            None => write_stdout(&svg),
-        }),
+        Action::Render { output, theme } => {
+            nrchart_core::render_with_options(&source, &nrchart_core::RenderOptions { theme }).map(
+                |svg| match output {
+                    Some(path) => match write_svg(input_file.as_ref(), path, &svg) {
+                        Ok(()) => ExitCode::SUCCESS,
+                        Err(error) => io_error("write", &path.to_string_lossy(), error),
+                    },
+                    None => write_stdout(&svg),
+                },
+            )
+        }
     };
 
     match result {
         Ok(status) => status,
         Err(diagnostics) => {
             for diagnostic in diagnostics {
+                if diagnostic.line == 0 {
+                    eprintln!("{diagnostic}");
+                    return ExitCode::from(2);
+                }
                 eprintln!(
                     "{input_name}:{}:{}: error: {}",
                     diagnostic.line, diagnostic.column, diagnostic.message

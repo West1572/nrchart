@@ -238,3 +238,26 @@ fn prints_help_and_version_to_stdout() {
         );
     }
 }
+
+#[test]
+fn theme_selection_and_errors() {
+    let temp = TempDir::new();
+    let path = temp.0.join("theme.nrchart");
+    let run = |args: &[&str]| cli().arg("render").arg(&path).args(args).output().unwrap();
+    fs::write(&path, "chart").unwrap();
+    assert_eq!(run(&[]).stdout, run(&["--theme", "neoregul"]).stdout);
+    fs::write(&path, "settings\ntheme iris\nend\nchart").unwrap();
+    assert!(String::from_utf8_lossy(&run(&[]).stdout).contains("#FFFCF6"));
+    assert!(String::from_utf8_lossy(&run(&["--theme", "slate"]).stdout).contains("#20252C"));
+    let bad = run(&["--theme", "pink"]);
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(bad.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&bad.stderr),
+        "unknown theme 'pink'; expected neoregul, iris, eclipse, classic, slate or ink\n"
+    );
+    fs::write(&path, "settings\ntheme pink\nend\nchart").unwrap();
+    let bad = run(&["--theme", "ink"]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains(":2:7: error: unknown theme 'pink'"));
+}

@@ -94,16 +94,10 @@ impl<'a> Line<'a, '_> {
         let t = self.argument(first);
         let v = t.text.to_ascii_lowercase();
         match key.as_str() {
-            "theme" => {
-                if matches!(
-                    v.as_str(),
-                    "neoregul" | "iris" | "eclipse" | "classic" | "slate" | "ink"
-                ) {
-                    s.theme = Some(v);
-                } else {
-                    self.error(t.column,format!("unknown theme '{}'; expected neoregul, iris, eclipse, classic, slate or ink",t.text));
-                }
-            }
+            "theme" => match crate::theme::resolve(Some(t.text)) {
+                Ok(_) => s.theme = Some(v),
+                Err(message) => self.error(t.column, message),
+            },
             "canvas" => {
                 if ascii_digits(&v) && v.contains(|c| c != '0') {
                     s.canvas = Some(v.trim_start_matches('0').into());

@@ -1,0 +1,30 @@
+settings
+  theme eclipse
+end
+chart "Seven aspects"
+  H1 22
+  H2 52
+  H3 82
+  H4 112
+  H5 142
+  H6 172
+  SUN 0
+  MER 4
+  VEN 31
+  MAR 60
+  JUP 90
+  SAT 120
+  URA 150
+  LUN 180
+  NEP 240
+  PLU 300
+
+aspects A
+  SUN -CNJ- MER
+  SUN -30- VEN
+  MAR -SXT- SAT
+  JUP -90- LUN
+  LUN -TRI- PLU
+  URA -150- PLU
+  NEP -OPP- MAR
+end

@@ -1,6 +1,6 @@
 use std::fmt;
 
-/// A source error with a one-based location and an English message.
+/// An error with a one-based source location, or (0, 0) for external options.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
     /// The one-based source line.
@@ -24,6 +24,9 @@ impl Diagnostic {
 
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.line == 0 {
+            return f.write_str(&self.message);
+        }
         write!(f, "{}:{}: {}", self.line, self.column, self.message)
     }
 }

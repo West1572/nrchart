@@ -13,7 +13,16 @@ pub(super) fn write_houses(svg: &mut String, houses: &HouseLayout, theme: &Style
         };
         writeln!(svg, r#"<g stroke="{color}" stroke-width="{width}">"#)?;
 
+        let dash = matches!(item.stroke, Stroke::Mc)
+            .then_some(theme.mc_dash)
+            .flatten();
+        if let Some(pattern) = dash {
+            writeln!(svg, r#"<g stroke-dasharray="{pattern}">"#)?;
+        }
         line(svg, item.segment.0, item.segment.1)?;
+        if dash.is_some() {
+            writeln!(svg, "</g>")?;
+        }
         if let Stroke::Cusp((from, to)) = item.stroke {
             if theme.cusp_band != theme.cusp {
                 writeln!(svg, r#"<g stroke="{}">"#, theme.cusp_band)?;

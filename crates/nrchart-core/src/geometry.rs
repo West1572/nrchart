@@ -14,8 +14,6 @@ pub struct WheelLayout {
     pub label: f64,
     /// Circle for aspect endpoints at exact longitudes.
     pub aspect: f64,
-    /// Disc masking the centre of the aspect lines.
-    pub logo: f64,
 }
 
 impl WheelLayout {
@@ -28,7 +26,6 @@ impl WheelLayout {
         label: 200.0,
         // Allow 14 px for a retrograde marker and 6 px of clearance.
         aspect: 180.0,
-        logo: 62.5,
     };
 }
 

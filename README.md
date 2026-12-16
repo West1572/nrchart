@@ -156,7 +156,21 @@ end
 
 ![Sun forming a semi-sextile with the Moon and a quincunx with Venus](assets/minor-aspects.svg)
 
-A conjunction appears as a dot halfway along the shorter arc. Every other aspect joins the exact longitudes with a line, a dot at each end and a matching glyph in a gap at the midpoint. If the centre logo would cover the glyph, the gap and glyph shift along the line until they clear the logo.
+A conjunction appears as a dot halfway along the shorter arc. Every other aspect joins the exact longitudes with a line, a dot at each end and a matching glyph in a gap at the midpoint. The gap and glyph move together to the nearest clear point along the line only if they overlap an earlier glyph gap or an axis marker.
+
+### Themes
+
+Set `theme <name>` in a `settings` block before the chart. Choose `neoregul` (default, transparent margins), `iris` (light lilac), `eclipse` (dark plum), `classic` (four element colours), `slate` (graphite) or `ink` (black and white).
+
+```nrchart
+settings
+  theme iris
+end
+chart
+  Sun 23:15 Leo
+```
+
+Override the document with `nrchart render chart.nrchart --theme ink` or `render(source, { theme: 'ink' })`. The document must still contain a valid theme if it specifies one. Unknown overrides give a plain error without a source location.
 
 ### Reading errors
 
@@ -173,7 +187,7 @@ The CLI reports errors on stderr as `file:line:column: error: message`. Lines an
 | Command | Behaviour |
 |---|---|
 | `nrchart check INPUT` | Validate silently on success. |
-| `nrchart render INPUT` | Write SVG to stdout. Add `-o OUTPUT` or `--output OUTPUT` to write a file. |
+| `nrchart render INPUT [--theme NAME]` | Write SVG to stdout. Add `-o OUTPUT` or `--output OUTPUT` to write a file. |
 | `nrchart help` | Show usage. Also accepts `-h` or `--help`, including after `check` or `render`. |
 | `nrchart --version` | Print the version. Short form is `-V`. |
 
@@ -183,7 +197,7 @@ Use `-` as INPUT for stdin. Exit code **0** means success, **1** means chart err
 
 In a browser module beside `pkg/`, import `init, { render, version }` from `'./pkg/nrchart_wasm.js'` and call `await init()` once before using the package.
 
-- `render(source: string): string` returns the SVG synchronously. Try `const svg = render('chart "Example"\n  Sun 23:15 Leo')`.
+- `render(source: string, options?: { theme?: string }): string` returns the SVG synchronously. Try `const svg = render('chart "Example"\n  Sun 23:15 Leo')`.
 - Invalid source throws an `Error` with a `diagnostics` array. The package declares `NrchartError` and `NrchartDiagnostic` for TypeScript. Each diagnostic has numeric `line` and `column` fields and a string `message`.
 - `version(): string` returns the package version.
 
@@ -214,4 +228,4 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ## Trademarks
 
-"NeoRegul" and the NeoRegul logo (lion and sun) are trademarks of their owner. They are not covered by the MIT or Apache-2.0 licence and may not be used, copied or modified without written permission. Forks and derived works must remove the logo (for example by using another theme).
+"NeoRegul" and the NeoRegul logo (lion and sun) are trademarks of their owner. They are not covered by the MIT or Apache-2.0 licence and may not be used, copied or modified without written permission.

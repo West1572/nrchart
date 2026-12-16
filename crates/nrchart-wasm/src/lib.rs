@@ -6,6 +6,8 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(typescript_custom_section)]
 const TYPES: &str = r#"
+export interface RenderOptions { theme?: string }
+
 export interface NrchartDiagnostic {
     line: number;
     column: number;
@@ -17,15 +19,45 @@ export interface NrchartError extends Error {
 }
 "#;
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "RenderOptions")]
+    pub type Options;
+}
+
 /// Renders NRChart source as an SVG string.
 ///
 /// @throws {NrchartError} If the source contains errors.
 #[wasm_bindgen]
-pub fn render(source: &str) -> Result<String, JsValue> {
-    nrchart_core::render(source).map_err(|diagnostics| match source_error(diagnostics) {
-        Ok(error) => error.into(),
-        Err(error) => error,
-    })
+pub fn render(source: &str, options: Option<Options>) -> Result<String, JsValue> {
+    let theme = match options {
+        None => None,
+        Some(options) => {
+            let value = Reflect::get(&options, &"theme".into())?;
+            if value.is_undefined() {
+                None
+            } else {
+                Some(
+                    value
+                        .as_string()
+                        .ok_or_else(|| Error::new("theme must be a string"))?,
+                )
+            }
+        }
+    };
+    nrchart_core::render_with_options(source, &nrchart_core::RenderOptions { theme }).map_err(
+        |diagnostics| {
+            if let [error] = diagnostics.as_slice() {
+                if error.line == 0 {
+                    return Error::new(&error.message).into();
+                }
+            }
+            match source_error(diagnostics) {
+                Ok(error) => error.into(),
+                Err(error) => error,
+            }
+        },
+    )
 }
 
 /// Returns the NRChart package version.
