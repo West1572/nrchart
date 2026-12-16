@@ -7,6 +7,31 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+### Added
+
+- One to four charts per drawing, outermost first. Use `chart … as ID … end` for each chart when combining several.
+- Manual and automatic aspect layers between charts. In `aspects A and B`, the left body belongs to A and the right to B. Both may have the same name, as in `SUN -0- SUN`.
+- Per-chart `accent`, legend `label`, `ref` in the SVG `<desc>` and display switches. Use `orient asc ID` to align the drawing to a particular chart.
+- Rings with a shared zodiac scale and aspect circle. Ring numbers and accents identify charts in the legend and at chord ends. Identical chords merge across layers.
+- Synastry and transits examples and demo presets, and the v0.5 conformance suite.
+
+### Changed
+
+- **Breaking** — Rust callers must use `Point::longitude()` and `Point::set_longitude()` in place of the public field. `Orientation::Asc` now takes a zero-based wheel index instead of an optional name.
+- **Breaking** — `render_chart` resolves the title and aspects from the current model. Edit `settings.title` or the sole wheel's title and update `layers` to change the drawing. `Chart::title` and `Chart::aspects` are parse-time snapshots.
+- A second chart when using the short form now reports `the short form is allowed only for a single chart`.
+
+### Fixed
+
+- **Breaking** — the CLI refuses to overwrite a file supplied through redirected standard input, even through a hard link. Use a separate output file.
+- Report forbidden retrograde markers even on invalid positions, identify equal consecutive cusps and detect duplicate aspect pairs before checking orbs.
+- Preserve fractional minutes in suggested corrections, reject bare carriage returns in quoted text and tokenise long lines in linear time.
+- Validate canvas size, orbs and layer wheel indices in `render_chart` and report model errors without source locations.
+- Keep conjunction dots visible over chord gaps, break ties in glyph spreading by exact longitude and assign unique aspect IDs across layers.
+- Use each theme's error colour in the demo and check the wasm TypeScript contract in CI.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added
@@ -85,7 +110,8 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - WebAssembly package for browser use.
 - Conformance suite with example inputs and expected SVGs.
 
-[Unreleased]: https://github.com/West1572/nrchart/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/West1572/nrchart/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/West1572/nrchart/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/West1572/nrchart/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/West1572/nrchart/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/West1572/nrchart/compare/v0.1.0...v0.2.0
