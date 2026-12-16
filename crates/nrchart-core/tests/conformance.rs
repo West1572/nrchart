@@ -144,3 +144,11 @@ fn diagnostic_diff(expected: &[u8], actual: &str) -> String {
     }
     diff
 }
+
+#[test]
+fn single_chart_forms_render_identically() {
+    let short =
+        include_str!("../../../spec/conformance/v0.4/valid/theme-classic-cosmogram.nrchart");
+    let full = include_str!("../../../spec/conformance/v0.5/valid/single-full.nrchart");
+    assert_eq!(render(full).unwrap(), render(short).unwrap());
+}

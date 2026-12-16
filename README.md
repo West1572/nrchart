@@ -2,7 +2,11 @@
 
 **Astrology as Code.** Write a chart in plain text and render it as a standalone SVG, much like a diagram in Mermaid or PlantUML. Use it to keep charts alongside your notes, illustrate articles or add a chart preview to an app. You supply positions from your own calculations or astrology software. NRChart never calculates ephemerides or houses.
 
-[Project home](https://neoregul.com) · [Language specification](spec/v0.4.md) · [Releases](https://github.com/West1572/nrchart/releases)
+[Project home](https://neoregul.com) · [Language specification](spec/v0.5.md) · [Releases](https://github.com/West1572/nrchart/releases)
+
+## Status and roadmap
+
+v0.5 is the last library milestone before 1.0. Build from this checkout to try several charts together. Existing v0.4 charts keep their exact SVG output.
 
 ## Gallery
 
@@ -14,8 +18,12 @@ Compare the same [chart with houses](examples/houses.nrchart) in all six themes.
 | **Classic** | **Slate** | **Ink** |
 | ![Classic](assets/houses-classic.svg) | ![Slate](assets/houses-slate.svg) | ![Ink](assets/houses-ink.svg) |
 
+[Synastry](examples/synastry.nrchart) shows Anna on the outer ring and Ben on the inner ring, each with a separate house grid.
+
+![Two rings with aspects within and between Anna’s and Ben’s charts](assets/synastry.svg)
+
 <!-- Regenerate from the repository root:
-for name in example positions houses minor-aspects; do
+for name in example positions houses minor-aspects synastry; do
   cargo run -p nrchart-cli -- render examples/$name.nrchart -o assets/$name.svg
 done
 for theme in iris eclipse classic slate ink; do
@@ -27,9 +35,9 @@ done
 
 Download a CLI archive for your platform from [GitHub Releases](https://github.com/West1572/nrchart/releases), unpack it and put `nrchart` (`nrchart.exe` on Windows) on your PATH. From the unpacked directory, run `nrchart check examples/example.nrchart`, then `nrchart render examples/example.nrchart -o chart.svg`. Open **chart.svg** in your browser.
 
-For a browser app, unpack the wasm release ZIP and serve its npm package (`pkg/`) over HTTP alongside your [JavaScript module](#javascript-api). To try the [local demo](crates/nrchart-wasm/demo/index.html) from a checkout, run `wasm-pack build crates/nrchart-wasm --release --target web --out-dir pkg` at the repository root, then `python3 -m http.server --directory crates/nrchart-wasm`. Open <http://localhost:8000/demo/>.
+For a browser app, unpack the wasm release ZIP and serve its browser files (`pkg/`) over HTTP alongside your [JavaScript module](#javascript-api). To try the [local demo](crates/nrchart-wasm/demo/index.html) from a checkout, run `wasm-pack build crates/nrchart-wasm --release --target web --out-dir pkg` at the repository root, then `python3 -m http.server --directory crates/nrchart-wasm`. Open <http://localhost:8000/demo/>.
 
-## Language guide for v0.4
+## Language guide for v0.5
 
 ### A complete cosmogram
 
@@ -62,7 +70,7 @@ end
 
 ### Header, comments and positions
 
-A document contains optional `settings`, one `chart` and an optional `aspects` layer, in that order. The short form `chart` has the implicit ID `A` and ends at the layer or end of file. A chart can be empty. Its optional quoted title goes into SVG `<title>` and stays off the drawing.
+A document contains optional `settings`, one to four charts and then any aspect layers. For a single chart, the short form `chart` has the implicit ID `A` and ends at the layer or end of file. A chart can be empty. A single chart’s quoted title supplies the default SVG `<title>`.
 
 Use one declaration per line. Blank lines and indentation are optional. A comment starts with `%%` outside quoted text and ends at the line break.
 
@@ -131,6 +139,40 @@ end
 The settings title overrides the chart title. A positive integer `canvas` sets the square SVG size in pixels. Omit it for automatic sizing. Each setting may appear once per scope, with a separate key for each orb target.
 
 All display switches default to `on`. Use `houses off` to hide the grid, or `angles off` to hide both axes. Individual `asc-dsc` and `mc-ic` switches override `angles` in either order. Here only the Ascendant axis is visible. Use `labels off` to hide degrees, minutes and axis and cusp text while keeping glyphs, markers and retrograde indicators. Visibility leaves validation and rotation unchanged.
+
+### Several charts
+
+Give each chart a unique ID and close it with `end`. The first chart occupies ring 1 on the outside. Each later chart sits one ring closer to the centre. In this shortened version of [natal and transits](examples/transits.nrchart), the natal Ascendant sets the rotation for both rings.
+
+```nrchart
+settings
+  orient asc NATAL
+end
+chart "Transits" as TRANSIT
+  SUN 22:30.3 Ari
+end
+chart "Natal" as NATAL
+  ASC 17:20.4 Leo
+  SUN 22:15.7 Leo
+end
+aspects TRANSIT and NATAL
+  mode auto
+end
+```
+
+| Syntax | Effect |
+|---|---|
+| `orient asc` or `orient asc B` in settings | Put the first chart’s Ascendant or B’s at the left. Only the selected chart can supply the fallback H1. |
+| `aspects A` | Compare bodies within A. |
+| `aspects A and B` | Read the left body from A and the right from B. In auto mode compare every A body with every B body, including Sun with Sun. |
+| `accent #905300` in a chart | Override the theme’s ring colour with six hexadecimal digits. |
+| `label "Ben"` in a chart | Replace the chart title in the legend. Use settings `title` for the whole drawing. |
+| `ref "record-42"` in a chart | Store an external identifier in the SVG description. Use the local ID for layer references. |
+| `labels off` in a chart | Hide position text on this ring. Chart display switches override settings for houses, axes and labels. |
+
+Each chart and each unordered pair gets at most one layer, even with `mode off`. In `aspects A and B`, the line `SUN -120- LUN` joins A’s Sun to B’s Moon. Reversing the body names compares A’s Moon with B’s Sun. Set `kinds` and `orb` inside a layer to override its defaults.
+
+Match the numbers and accent swatches at chord ends to the legend, which remains visible with `labels off`. Numbers distinguish rings even in Ink. Aspects of the same kind at the same two exact longitudes share a chord in either direction. Each end lists its contributing rings. A conjunction combines both lists at one dot.
 
 ### Houses and axes
 
@@ -241,6 +283,18 @@ The CLI reports errors on stderr as `file:line:column: error: message`. Lines an
 | 3 | `Moon 360` | 6 | `longitude 360 is out of range [0, 360)` |
 | 4 | `H1 15 Ari R` | 11 | `a house cusp cannot be retrograde` |
 | 4 | `H1 15 Ari R` | 1 | `missing houses H2, H3, H4, H5, H6` |
+
+| Problem | Example diagnostic |
+|---|---|
+| Fifth ring | `at most four charts are allowed` |
+| Unnamed chart among several | `the short form is allowed only for a single chart` |
+| Chart after a layer | `charts must precede aspect layers` |
+| Reused ID | `duplicate chart 'A' (first defined on line 1)` |
+| Missing chart reference | `unknown chart 'X'` |
+| Same chart on both sides | `aspect layer names chart 'A' twice` |
+| Reversed layer after A and B | `duplicate aspect layer for 'A' and 'B' (first defined on line 6)` |
+| Short colour such as `#fff` | `expected accent colour #RRGGBB` |
+| Unquoted `label` or `ref` | `expected quoted text` |
 
 ## Migrating from v0.3
 

@@ -1,0 +1,27 @@
+settings
+  theme iris
+  orient asc N
+  labels off
+end
+chart "Transit" as T
+  SUN 20
+  MER 25 R
+end
+chart "Natal" as N
+  labels on
+  H1 80
+  H2 110
+  H3 140
+  H4 170
+  H5 200
+  H6 230
+  LUN 140
+  MAR 230
+end
+aspects T and N
+  mode off
+  SUN -120- LUN
+end
+aspects N
+  LUN -90- MAR
+end

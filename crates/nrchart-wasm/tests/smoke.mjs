@@ -68,4 +68,11 @@ for (const [theme, error, canvas] of [
     assert.ok(demo.includes(`${selector} { color: ${error}; background: ${canvas}; }`), theme);
 }
 
+for (const name of ['synastry', 'transits']) {
+    const example = readFileSync(new URL(`../../../examples/${name}.nrchart`, import.meta.url), 'utf8');
+    assert.ok(demo.includes(`<option value="${name}">`));
+    assert.ok(demo.includes(`${name}: \`${example}\``), `Update the ${name} preset`);
+    assert.ok(render(example).startsWith('<svg'));
+}
+
 console.log('NRChart wasm smoke test passed');

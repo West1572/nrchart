@@ -1,0 +1,13 @@
+chart as A
+  accent
+  label
+  ref
+end
+chart as B
+end
+aspects A and B
+  mode off
+  kinds TRI 120
+  orb all 16
+  SUN -90- MAR
+end
