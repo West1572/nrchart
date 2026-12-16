@@ -9,8 +9,24 @@ const source = readFileSync(new URL('../../../examples/example.nrchart', import.
 const svg = render(source);
 assert.ok(svg.startsWith('<svg'));
 assert.ok(svg.includes('<title>Example</title>'));
-// Twelve signs, ten planets, ten pointers, five aspects, and two logo paths (lion and sun).
-assert.equal((svg.match(/<path\b/g) ?? []).length, 39);
+// Twelve signs, ten planets, ten pointers and five aspects.
+assert.equal((svg.match(/<path\b/g) ?? []).length, 37);
+
+const themed = 'settings\ntheme iris\nend\nchart';
+assert.equal(render(source, { theme: 'neoregul' }), svg);
+assert.equal(render(themed, {}), render(themed));
+assert.ok(render(themed).includes('#FFFCF6'));
+assert.ok(render(themed, { theme: 'slate' }).includes('#20252C'));
+const message = "unknown theme 'pink'; expected neoregul, iris, eclipse, classic, slate or ink";
+assert.throws(() => render(source, { theme: 'pink' }), (error) => {
+    assert.equal(error.message, message);
+    assert.equal(error.diagnostics, undefined);
+    return true;
+});
+assert.throws(() => render(themed.replace('iris', 'pink'), { theme: 'ink' }), (error) => {
+    assert.deepEqual(error.diagnostics, [{ line: 2, column: 7, message }]);
+    return true;
+});
 
 assert.throws(() => render('chart\n  Sunn 23:15 Leo\n  Moom 12.25 Pis'), (error) => {
     assert.ok(error instanceof Error);

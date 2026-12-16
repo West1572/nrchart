@@ -1,8 +1,7 @@
 use std::fmt::{self, Write};
 
 use crate::glyphs::{body_fill, body_glyph, sign_glyph, ASPECT_PATHS};
-use crate::layout::{layout, AspectLayout, Layout, Logo, Point, Ring};
-use crate::logo;
+use crate::layout::{layout, AspectLayout, Layout, Ring};
 use crate::theme::{self, Style};
 use crate::{parse, AspectKind, Chart, Diagnostic};
 
@@ -11,7 +10,7 @@ mod houses;
 /// Overrides for a single render.
 #[derive(Clone, Debug, Default)]
 pub struct RenderOptions {
-    /// Theme name. Defaults to `neoregul`, currently the only available theme.
+    /// Override the document theme (default `neoregul`).
     pub theme: Option<String>,
 }
 
@@ -20,23 +19,26 @@ pub fn render(source: &str) -> Result<String, Vec<Diagnostic>> {
     render_with_options(source, &RenderOptions::default())
 }
 
-/// Renders with explicit options. Invalid options are reported at line 1, column 1.
+/// Renders with explicit options. Invalid options are reported without a source location.
 pub fn render_with_options(
     source: &str,
     options: &RenderOptions,
 ) -> Result<String, Vec<Diagnostic>> {
     let chart = parse(source)?;
-    let style = theme::resolve(options.theme.as_deref()).map_err(|error| vec![error])?;
+    let style = theme::resolve(options.theme.as_deref().or(chart.settings.theme.as_deref()))
+        .map_err(|message| vec![Diagnostic::new(0, 0, message)])?;
     render_styled(&chart, style)
 }
 
-/// Renders a chart as a standalone SVG using the neoregul theme.
+/// Renders a chart as a standalone SVG using its document theme.
 ///
 /// Requires exactly one wheel (which may be empty), at most one placement
 /// per body and two resolved endpoints for each aspect. Structural errors
 /// without a source location are reported at line 1, column 1.
 pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
-    render_styled(chart, &theme::NEOREGUL)
+    let style = theme::resolve(chart.settings.theme.as_deref())
+        .map_err(|message| vec![Diagnostic::new(0, 0, message)])?;
+    render_styled(chart, style)
 }
 
 fn render_styled(chart: &Chart, theme: &Style) -> Result<String, Vec<Diagnostic>> {
@@ -162,9 +164,6 @@ fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Style) 
     if let Some(items) = &layout.aspects {
         write_aspects(svg, items, layout.houses.is_some(), layout.mask_size, theme)?;
     }
-    if let Some(mark) = &layout.logo {
-        write_logo(svg, layout.center, mark, theme)?;
-    }
     writeln!(svg, "</svg>")
 }
 
@@ -269,30 +268,6 @@ fn dot(svg: &mut String, (x, y): (f64, f64), radius: f64, color: &str) -> fmt::R
         Number(y),
         Number(radius)
     )
-}
-
-fn write_logo(svg: &mut String, center: Point, mark: &Logo, theme: &Style) -> fmt::Result {
-    dot(svg, center, mark.radius, theme.disc)?;
-    writeln!(
-        svg,
-        r#"<g id="logo" transform="translate({} {}) scale({})">"#,
-        Number(mark.offset.0),
-        Number(mark.offset.1),
-        Number(mark.scale)
-    )?;
-    writeln!(
-        svg,
-        r##"<path fill="{}" d="{}"/>"##,
-        theme.logo_lion,
-        logo::LION
-    )?;
-    writeln!(
-        svg,
-        r##"<path fill="{}" d="{}"/>"##,
-        theme.logo_sun,
-        logo::SUN
-    )?;
-    writeln!(svg, "</g>")
 }
 
 fn write_wheel(svg: &mut String, chart: &Layout, theme: &Style) -> fmt::Result {
@@ -519,6 +494,22 @@ mod tests {
     }
 
     #[test]
+    fn overrides_follow_document_validation() {
+        let options = RenderOptions {
+            theme: Some("ink".into()),
+        };
+        let iris = "settings\ntheme iris\nend\nchart";
+        assert!(render(iris).unwrap().contains("#FFFCF6"));
+        assert_eq!(render(iris), render_chart(&parse(iris).unwrap()));
+        assert_eq!(
+            render_with_options(iris, &options),
+            render("settings\ntheme ink\nend\nchart")
+        );
+        let error = render_with_options("settings\ntheme pink\nend\nchart", &options).unwrap_err();
+        assert_eq!((error[0].line, error[0].column), (2, 7));
+    }
+
+    #[test]
     fn unknown_theme_lists_available_names() {
         let options = RenderOptions {
             theme: Some("missing".into()),
@@ -526,9 +517,9 @@ mod tests {
         assert_eq!(
             render_with_options(EXAMPLE, &options).unwrap_err(),
             vec![Diagnostic::new(
-                1,
-                1,
-                "unknown theme 'missing'; available themes: neoregul"
+                0,
+                0,
+                "unknown theme 'missing'; expected neoregul, iris, eclipse, classic, slate or ink"
             )]
         );
     }
@@ -658,12 +649,12 @@ mod tests {
     }
 
     #[test]
-    fn aspect_gaps_clear_the_logo_and_follow_the_first_body() {
+    fn unobstructed_aspect_gaps_stay_at_midpoints() {
         for (aspect, position) in [
             ("SUN -SQR- MER", "210 390"),
-            ("SUN -QNX- VEN", "234.28 330.62"),
-            ("SUN -OPP- LUN", "227.5 300"),
-            ("LUN -OPP- SUN", "372.5 300"),
+            ("SUN -QNX- VEN", "287.94 345"),
+            ("SUN -OPP- LUN", "300 300"),
+            ("LUN -OPP- SUN", "300 300"),
         ] {
             let svg = render(&format!(
                 "chart\nSUN 0\nMER 90\nVEN 150\nLUN 180\naspects A\n{aspect}\nend"
@@ -671,15 +662,6 @@ mod tests {
             .unwrap();
             assert!(aspect_elements(&svg).contains(&format!("translate({position})")));
         }
-    }
-
-    #[test]
-    fn quincunx_uses_the_free_side_when_an_opposition_occupies_its_gap() {
-        let svg = render(
-            "chart\nSUN 0\nVEN 150\nMER 25\nLUN 205\naspects A\nSUN -QNX- VEN\nMER -OPP- LUN\nend",
-        )
-        .unwrap();
-        assert!(aspect_elements(&svg).contains("translate(341.6 359.38)"));
     }
 
     #[test]
@@ -705,14 +687,13 @@ mod tests {
     }
 
     #[test]
-    fn aspects_follow_source_order_between_circle_and_logo_disc() {
+    fn aspects_follow_source_order_after_circle() {
         let svg =
             render("chart\nSUN 0\nMER 60\nLUN 180\naspects A\nSUN -SXT- MER\nSUN -OPP- LUN\nend")
                 .unwrap();
         let elements = aspect_elements(&svg);
         assert!(elements.find("#2E9E44").unwrap() < elements.find("#D62828").unwrap());
         assert!(svg.find(r#"r="180" fill="none""#).unwrap() < svg.find(elements).unwrap());
-        assert!(svg.find(elements).unwrap() < svg.find(r#"r="62.5" fill="#).unwrap());
     }
 
     #[test]
@@ -757,23 +738,6 @@ mod tests {
         assert_eq!(svg.matches("<line ").count(), 372);
         assert!(!svg.contains("<text "));
         assert!(!svg.contains("<title>"));
-    }
-
-    #[test]
-    fn logo_disc_overlays_the_aspect_area_on_every_wheel() {
-        for source in ["chart", EXAMPLE] {
-            let svg = render(source).unwrap();
-            let (wheel, centre) = svg
-                .split_once(r#"<circle cx="300" cy="300" r="180" fill="none""#)
-                .unwrap();
-            assert!(!wheel.contains(r#"id="logo""#));
-            assert!(centre.starts_with(r##" stroke="#D4870A""##));
-            let (_, mark) = centre
-                .split_once(r##"<circle cx="300" cy="300" r="62.5" fill="#FFF8E1"/>"##)
-                .unwrap();
-            assert_eq!(glyph_count(mark, "logo"), 2);
-            assert!(mark.ends_with("</g>\n</svg>\n"));
-        }
     }
 
     #[test]

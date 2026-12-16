@@ -1,12 +1,10 @@
-use crate::Diagnostic;
-
 #[derive(Clone, Copy)]
 pub(crate) struct Chord {
     pub color: &'static str,
     pub dash: Option<&'static str>,
 }
 
-/// Fully resolved SVG style. Layer accents and legend tokens are reserved for multi-wheel charts.
+/// Fully resolved SVG style. Layer accents and interface colours are reserved for multi-wheel charts.
 pub(crate) struct Style {
     pub canvas: Option<&'static str>,
     pub sector_fills: Option<[&'static str; 12]>,
@@ -53,33 +51,29 @@ pub(crate) struct Style {
     pub conjunction_radius: f64,
     pub aspect_scale: f64,
     pub aspect_glyph_width: f64,
-    pub show_logo: bool,
-    pub logo_lion: &'static str,
-    pub logo_sun: &'static str,
+    pub mc_dash: Option<&'static str>,
+    #[allow(dead_code)]
+    pub error: &'static str,
     #[allow(dead_code)]
     pub layer_accents: [&'static str; 4],
-    #[allow(dead_code)]
-    pub legend_background: &'static str,
-    #[allow(dead_code)]
-    pub legend_border: &'static str,
-    #[allow(dead_code)]
-    pub legend_label: &'static str,
-    #[allow(dead_code)]
-    pub legend_size: f64,
 }
 
-pub(crate) fn resolve(name: Option<&str>) -> Result<&'static Style, Diagnostic> {
-    match name {
-        None | Some("neoregul") => Ok(&NEOREGUL),
-        Some(name) => Err(Diagnostic::new(
-            1,
-            1,
-            format!("unknown theme '{name}'; available themes: neoregul"),
+pub(crate) fn resolve(name: Option<&str>) -> Result<&'static Style, String> {
+    let name = name.unwrap_or("neoregul");
+    match name.to_ascii_lowercase().as_str() {
+        "neoregul" => Ok(&NEOREGUL),
+        "iris" => Ok(&IRIS),
+        "eclipse" => Ok(&ECLIPSE),
+        "classic" => Ok(&CLASSIC),
+        "slate" => Ok(&SLATE),
+        "ink" => Ok(&INK),
+        _ => Err(format!(
+            "unknown theme '{name}'; expected neoregul, iris, eclipse, classic, slate or ink"
         )),
     }
 }
 
-pub(crate) static NEOREGUL: Style = Style {
+pub(crate) const NEOREGUL: Style = Style {
     canvas: None,
     sector_fills: None,
     disc: "#FFF8E1",
@@ -134,12 +128,190 @@ pub(crate) static NEOREGUL: Style = Style {
     conjunction_radius: 3.5,
     aspect_scale: 0.16,
     aspect_glyph_width: 1.6,
-    show_logo: true,
-    logo_lion: "#471D74",
-    logo_sun: "#F9A632",
+    mc_dash: None,
+    error: "#B51A26",
     layer_accents: ["#3B1F6B", "#905300", "#006766", "#96395A"],
-    legend_background: "#FFFFFF",
-    legend_border: "#D4870A",
-    legend_label: "#2C2C2C",
-    legend_size: 14.0,
+};
+
+const IRIS: Style = Style {
+    canvas: Some("#FFFFFF"),
+    disc: "#FFFCF6",
+    band: "#EDE5FA",
+    divider: "#986111",
+    scale: "#635477",
+    pointer: "#986111",
+    sign_glyph: "#492274",
+    planet_glyph: "#482071",
+    label: "#32273F",
+    house_label: "#32273F",
+    cusp: "#635477",
+    cusp_band: "#635477",
+    axis_asc: "#B82442",
+    axis_mc: "#215AA5",
+    aspect_ring: "#986111",
+    glyph_gap: "#FFFCF6",
+    error: "#AB1634",
+    aspect_hard: Chord {
+        color: "#BD293B",
+        dash: None,
+    },
+    aspect_soft: Chord {
+        color: "#167243",
+        dash: None,
+    },
+    aspect_minor: Chord {
+        color: "#7836A5",
+        dash: None,
+    },
+    layer_accents: ["#482071", "#905300", "#006766", "#96395A"],
+    ..NEOREGUL
+};
+
+const ECLIPSE: Style = Style {
+    canvas: Some("#160E28"),
+    disc: "#24163C",
+    band: "#392057",
+    divider: "#E6AF4B",
+    scale: "#C7B4E6",
+    pointer: "#E6AF4B",
+    sign_glyph: "#FFE19A",
+    planet_glyph: "#FFCE64",
+    label: "#FFF5DD",
+    house_label: "#FFF5DD",
+    cusp: "#C7B4E6",
+    cusp_band: "#C7B4E6",
+    axis_asc: "#FF8997",
+    axis_mc: "#87CAFF",
+    aspect_ring: "#E6AF4B",
+    glyph_gap: "#24163C",
+    error: "#FFA5A5",
+    aspect_hard: Chord {
+        color: "#FF9292",
+        dash: None,
+    },
+    aspect_soft: Chord {
+        color: "#83E5AC",
+        dash: None,
+    },
+    aspect_minor: Chord {
+        color: "#CCA3FF",
+        dash: None,
+    },
+    layer_accents: ["#FFCE64", "#BFACFF", "#69DCD9", "#FF9DB8"],
+    ..NEOREGUL
+};
+
+const CLASSIC: Style = Style {
+    canvas: Some("#FFFFFF"),
+    sector_fills: Some([
+        "#FFD6CF", "#CDECD7", "#FFF1B9", "#CFDFFF", "#FFD6CF", "#CDECD7", "#FFF1B9", "#CFDFFF",
+        "#FFD6CF", "#CDECD7", "#FFF1B9", "#CFDFFF",
+    ]),
+    disc: "#EFF6FF",
+    band: "#FFD6CF",
+    divider: "#526981",
+    scale: "#506781",
+    pointer: "#516882",
+    sign_glyph: "#192D43",
+    planet_glyph: "#18314E",
+    label: "#15283C",
+    house_label: "#15283C",
+    cusp: "#506781",
+    cusp_band: "#506781",
+    axis_asc: "#B42038",
+    axis_mc: "#005B98",
+    aspect_ring: "#526981",
+    glyph_gap: "#EFF6FF",
+    error: "#AA1626",
+    aspect_hard: Chord {
+        color: "#B72E20",
+        dash: None,
+    },
+    aspect_soft: Chord {
+        color: "#006659",
+        dash: Some("7 3"),
+    },
+    aspect_minor: Chord {
+        color: "#753894",
+        dash: Some("2 3"),
+    },
+    layer_accents: ["#18488A", "#9D4008", "#00675A", "#713F95"],
+    font_family: "Arial, sans-serif",
+    ..NEOREGUL
+};
+
+const SLATE: Style = Style {
+    canvas: Some("#181B20"),
+    disc: "#20252C",
+    band: "#303944",
+    divider: "#9AAABB",
+    scale: "#A6B6C7",
+    pointer: "#98ABBC",
+    sign_glyph: "#EBF5FF",
+    planet_glyph: "#F2F7FC",
+    label: "#E1E8F0",
+    house_label: "#E1E8F0",
+    cusp: "#A6B6C7",
+    cusp_band: "#A6B6C7",
+    axis_asc: "#FF8992",
+    axis_mc: "#77C7FF",
+    aspect_ring: "#9AAABB",
+    glyph_gap: "#20252C",
+    error: "#FF9D9D",
+    aspect_hard: Chord {
+        color: "#FFA175",
+        dash: None,
+    },
+    aspect_soft: Chord {
+        color: "#65D7EA",
+        dash: Some("7 3"),
+    },
+    aspect_minor: Chord {
+        color: "#D5ADFF",
+        dash: Some("2 3"),
+    },
+    layer_accents: ["#A1CFFF", "#FFBD74", "#77E0B9", "#E4ABFF"],
+    font_family: "Arial, sans-serif",
+    ..NEOREGUL
+};
+
+const INK: Style = Style {
+    canvas: Some("#FFFFFF"),
+    disc: "#FFFFFF",
+    band: "#FFFFFF",
+    divider: "#000000",
+    scale: "#000000",
+    pointer: "#000000",
+    sign_glyph: "#000000",
+    planet_glyph: "#000000",
+    label: "#000000",
+    house_label: "#000000",
+    cusp: "#000000",
+    cusp_band: "#000000",
+    axis_asc: "#000000",
+    axis_mc: "#000000",
+    aspect_ring: "#000000",
+    glyph_gap: "#FFFFFF",
+    error: "#000000",
+    aspect_hard: Chord {
+        color: "#000000",
+        dash: None,
+    },
+    aspect_soft: Chord {
+        color: "#000000",
+        dash: Some("7 3"),
+    },
+    aspect_minor: Chord {
+        color: "#000000",
+        dash: Some("2 3"),
+    },
+    layer_accents: ["#000000", "#000000", "#000000", "#000000"],
+    font_family: "Arial, sans-serif",
+    scale_width: 0.9,
+    pointer_width: 1.0,
+    cusp_stroke_width: 1.0,
+    aspect_ring_width: 1.0,
+    chord_width: 1.5,
+    mc_dash: Some("12 4"),
+    ..NEOREGUL
 };
