@@ -121,12 +121,12 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
             .as_deref()
             .unwrap_or(theme.layer_accents[index]);
         ring.pointer = source.accent.as_deref().unwrap_or(theme.pointer);
-        if multi {
-            ring.badge = ring.badge_position(&local);
-        }
         rings.push(ring);
     }
     rings.reverse();
+    if multi {
+        place_ring_numbers(&mut rings);
+    }
     let mut padding = rings[0].houses.as_ref().map_or(0.0, HouseLayout::padding);
     let mut size = 2.0 * (CENTER + padding);
     let mut top = -padding;
@@ -254,28 +254,48 @@ impl<'a> Ring<'a> {
         ring
     }
 
-    // Project the radial house strokes onto the glyph track, then choose
-    // the slot with the greatest clearance from both strokes and bodies.
-    fn badge_position(&self, wheel: &WheelLayout) -> Point {
-        let obstacles: Vec<_> = self
-            .bodies
+    fn number_at(&self, angle: f64) -> Point {
+        point(CENTER, CENTER, self.glyph_radius + 20., angle)
+    }
+
+    fn number_fits(&self, angle: f64) -> bool {
+        let p = self.number_at(angle);
+        // The track is 66 units outside the ring's inner edge, beyond
+        // endpoint annotations. Position labels are 45 units inward
+        // and house labels 63 outward. Only strokes and bodies can reach it.
+        self.houses
             .iter()
-            .map(|b| b.glyph)
-            .chain(self.houses.iter().flat_map(|h| &h.lines).map(|line| {
-                let (x, y) = line.segment.0;
-                let scale = self.glyph_radius / wheel.aspect;
-                (CENTER + (x - CENTER) * scale, CENTER + (y - CENTER) * scale)
-            }))
-            .collect();
-        (0..360)
-            .map(|d| wheel.point(self.glyph_radius, d as f64))
-            .max_by_key(|&(x, y)| {
-                obstacles
-                    .iter()
-                    .map(|&(u, v)| (x - u).hypot(y - v) as u32)
-                    .min()
+            .flat_map(|h| &h.lines)
+            .all(|line| distance_to_segment(p, line.segment) >= 17.)
+            && self.bodies.iter().all(|body| {
+                // The quadratic pointer stays within 10.5 units of its
+                // chord: control and end differ by 21, weighted by 2t(1-t).
+                (p.0 - body.glyph.0).hypot(p.1 - body.glyph.1) >= 26.
+                    && distance_to_segment(p, (body.exact, body.pointer_end)) >= 24.
             })
-            .unwrap()
+    }
+}
+
+fn distance_to_segment((x, y): Point, ((a, b), (c, d)): Segment) -> f64 {
+    let (dx, dy) = (c - a, d - b);
+    let t = (((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
+    (x - a - t * dx).hypot(y - b - t * dy)
+}
+
+fn place_ring_numbers(rings: &mut [Ring]) {
+    // Search from screen noon, independent of the chart orientation.
+    let directions = || {
+        (0_i32..1440).map(|i| {
+            let step = (i + 1) / 2;
+            270. + f64::from(if i % 2 == 1 { -step } else { step }) / 4.
+        })
+    };
+    let shared = directions().find(|&angle| rings.iter().all(|r| r.number_fits(angle)));
+    for ring in rings {
+        let angle = shared
+            .or_else(|| directions().find(|&a| ring.number_fits(a)))
+            .unwrap_or(270.);
+        ring.badge = ring.number_at(angle);
     }
 }
 
@@ -713,5 +733,112 @@ mod several_charts {
             result.badges.iter().map(|b| b.1).collect::<Vec<_>>(),
             [0, 1]
         );
+    }
+}
+
+#[cfg(test)]
+mod ring_numbers {
+    use super::*;
+    use crate::{parse, theme};
+
+    #[test]
+    fn screen_noon_then_clockwise_on_ties() {
+        let chart = parse("chart as A\nSUN 0\nend\nchart as B\nSUN 90\nend").unwrap();
+        let result = layout(&chart, &theme::NEOREGUL);
+        for ring in &result.rings {
+            assert_eq!(ring.badge, ring.number_at(270.));
+        }
+        let chart = parse("chart as A\nSUN 270\nend\nchart as B\nSUN 90\nend").unwrap();
+        let result = layout(&chart, &theme::NEOREGUL);
+        for ring in &result.rings {
+            assert_eq!(ring.badge, ring.number_at(265.5));
+        }
+    }
+
+    #[test]
+    fn crowded_rings_share_a_clear_direction_in_every_theme() {
+        for count in 2..=4 {
+            let mut source = String::new();
+            for id in ["A", "B", "C", "D"].iter().take(count) {
+                source.push_str(&format!("chart as {id}\nH1 0\nH2 30\nH3 60\nH4 90\nH5 120\nH6 150\nASC 263\nMC 275\nSUN 270\nLUN 90\nMER 268 R\nVEN 269\nMAR 271\nJUP 274\nSAT 272 R\nURA 260\nNEP 258\nPLU 285\nend\n"));
+            }
+            for id in ["A", "B", "C", "D"].iter().take(count) {
+                source.push_str(&format!("aspects {id}\nSUN -180- LUN\nend\n"));
+            }
+            let chart = parse(&source).unwrap();
+            for name in ["neoregul", "iris", "classic", "ink", "slate", "eclipse"] {
+                let result = layout(&chart, theme::resolve(Some(name)).unwrap());
+                assert_eq!(result.badges.len(), 2 * count);
+                let mut direction = None;
+                for ring in &result.rings {
+                    let (x, y) = ring.badge;
+                    let distance = |(u, v): Point| (x - u).hypot(y - v);
+                    let radius = ring.glyph_radius + 20.;
+                    assert!((distance(result.center) - radius).abs() < 1e-8);
+                    let unit = ((x - CENTER) / radius, (y - CENTER) / radius);
+                    let (a, b) = *direction.get_or_insert(unit);
+                    assert!((a - unit.0).hypot(b - unit.1) < 1e-8);
+                    assert!(result.badges.iter().all(|&(p, _)| distance(p) > 20.));
+                    let houses = ring.houses.as_ref().unwrap();
+                    for line in &houses.lines {
+                        assert!(distance_to_segment(ring.badge, line.segment) > 16.);
+                        match line.marker {
+                            Some(AxisMarker::Circle { center, .. }) => {
+                                assert!(distance(center) > 18.)
+                            }
+                            Some(AxisMarker::Arrow { tip, base }) => {
+                                assert!(distance(tip) > 12.);
+                                assert!(distance_to_segment(ring.badge, base) > 12.);
+                            }
+                            None => {}
+                        }
+                    }
+                    assert!(houses.labels.iter().all(|l| distance(l.position) > 32.));
+                    for body in &ring.bodies {
+                        assert!(distance(body.glyph) > 24.);
+                        assert!(distance(body.label.unwrap()) > 28.);
+                        if let Some(p) = body.retrograde {
+                            assert!(distance(p) > 18.);
+                        }
+                        for i in 0..=50 {
+                            let t = f64::from(i) / 50.;
+                            let q = |a, b, c| {
+                                a * (1. - t) * (1. - t) + 2. * b * t * (1. - t) + c * t * t
+                            };
+                            assert!(
+                                distance((
+                                    q(body.exact.0, body.control.0, body.pointer_end.0),
+                                    q(body.exact.1, body.control.1, body.pointer_end.1)
+                                )) > 12.
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn disjoint_free_arcs_use_each_rings_nearest_direction() {
+        let chart = parse("chart as A\nASC 0\nend\nchart as B\nASC 0\nend").unwrap();
+        let mut result = layout(&chart, &theme::NEOREGUL);
+        // Block complementary semicircles with synthetic radial strokes.
+        for (ring, start) in result.rings.iter_mut().zip([180, 0]) {
+            let lines = &mut ring.houses.as_mut().unwrap().lines;
+            lines.clear();
+            for degree in (start..=start + 180).step_by(4) {
+                let at = |r| point(CENTER, CENTER, r, f64::from(degree));
+                lines.push(houses::HouseLine {
+                    segment: (at(160.), at(500.)),
+                    stroke: Stroke::Asc,
+                    marker: None,
+                });
+            }
+        }
+        place_ring_numbers(&mut result.rings);
+        let outer = &result.rings[0];
+        assert_eq!(outer.badge, outer.number_at(177.25));
+        let inner = &result.rings[1];
+        assert_eq!(inner.badge, inner.number_at(270.));
     }
 }

@@ -595,14 +595,14 @@
 <text x="495.88" y="310.7">4</text>
 <circle cx="122.11" cy="293.93" r="3" fill="#77E0B9"/>
 <text x="130.11" y="297.93">3</text>
-<circle cx="912.74" cy="38.21" r="3" fill="#A1CFFF"/>
-<text x="920.74" y="42.21">1</text>
-<circle cx="689.75" cy="-30.39" r="3" fill="#FFBD74"/>
-<text x="697.75" y="-26.39">2</text>
-<circle cx="280.85" cy="733.74" r="3" fill="#77E0B9"/>
-<text x="288.85" y="737.74">3</text>
-<circle cx="19.06" cy="275.77" r="3" fill="#F3AB71"/>
-<text x="27.06" y="279.77">4</text>
+<circle cx="241.86" cy="-387.87" r="3" fill="#A1CFFF"/>
+<text x="249.86" y="-383.87">1</text>
+<circle cx="254.1" cy="-232.35" r="3" fill="#FFBD74"/>
+<text x="262.1" y="-228.35">2</text>
+<circle cx="260.38" cy="-152.6" r="3" fill="#77E0B9"/>
+<text x="268.38" y="-148.6">3</text>
+<circle cx="272.62" cy="2.92" r="3" fill="#F3AB71"/>
+<text x="280.62" y="6.92">4</text>
 <g id="legend">
 <circle cx="-524" cy="1152" r="3" fill="#A1CFFF"/>
 <text x="-516" y="1156">1</text>

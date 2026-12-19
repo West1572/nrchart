@@ -490,10 +490,10 @@
 <text x="217" y="454.69">2</text>
 <circle cx="446.69" cy="387" r="3" fill="#905300"/>
 <text x="454.69" y="391">2</text>
-<circle cx="524.28" cy="626.02" r="3" fill="#482071"/>
-<text x="532.28" y="630.02">1</text>
-<circle cx="358.63" cy="66.25" r="3" fill="#905300"/>
-<text x="366.63" y="70.25">2</text>
+<circle cx="323.34" cy="-117.11" r="3" fill="#482071"/>
+<text x="331.34" y="-113.11">1</text>
+<circle cx="313.14" cy="38.56" r="3" fill="#905300"/>
+<text x="321.14" y="42.56">2</text>
 <g id="legend">
 <circle cx="-176" cy="804" r="3" fill="#482071"/>
 <text x="-168" y="808">1</text>
