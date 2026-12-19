@@ -124,13 +124,15 @@ fn normalize(longitude: f64) -> f64 {
 /// outside that range are normalized defensively. The requested gap is
 /// nonnegative and capped at an even division of the circle.
 pub fn spread(longitudes: &[f64], min_gap: f64) -> Vec<f64> {
-    spread_by(longitudes, min_gap, |_, _| std::cmp::Ordering::Equal)
+    spread_by(longitudes, min_gap, |a, b| {
+        normalize(longitudes[a]).total_cmp(&normalize(longitudes[b]))
+    })
 }
 
 pub(crate) fn spread_by(
     longitudes: &[f64],
     min_gap: f64,
-    tie: impl Fn(usize, usize) -> std::cmp::Ordering,
+    compare: impl Fn(usize, usize) -> std::cmp::Ordering,
 ) -> Vec<f64> {
     let n = longitudes.len();
     let mut display: Vec<_> = longitudes.iter().copied().map(normalize).collect();
@@ -140,7 +142,7 @@ pub(crate) fn spread_by(
 
     let gap = min_gap.min(360.0 / n as f64);
     let mut order: Vec<_> = (0..n).collect();
-    order.sort_by(|&a, &b| display[a].total_cmp(&display[b]).then_with(|| tie(a, b)));
+    order.sort_by(|&a, &b| compare(a, b));
 
     let mut clusters: Vec<_> = order
         .iter()

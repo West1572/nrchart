@@ -196,14 +196,19 @@ impl ChartBuilder {
                 }
             }
             Setting::Orient(f) => {
+                let first = !scope.keys.contains_key(&Key::Orient);
                 scope.key(Key::Orient, at);
                 match f {
-                    Facing::Aries => s.orient = Some(Orientation::Aries),
+                    Facing::Aries => {
+                        if first {
+                            s.orient = Some(Orientation::Aries)
+                        }
+                    }
                     Facing::Asc(id) => {
                         if let Some(e) = id.as_deref().and_then(|id| validate_id(id).err()) {
                             scope.error(at, Part::Id, e)
                         } else {
-                            self.orient = Some((at, id))
+                            self.orient.push((at, id, first))
                         }
                     }
                 }

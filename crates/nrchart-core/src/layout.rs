@@ -68,6 +68,15 @@ pub(crate) enum AspectLayout {
     },
 }
 
+// Only body geometry needs a common projection across equivalent input forms.
+fn body_degrees(position: &crate::Longitude) -> f64 {
+    let seconds: f64 = position
+        .exact_arcseconds()
+        .parse()
+        .expect("decimal arcseconds");
+    (seconds / 3600.).min(360.0_f64.next_down())
+}
+
 pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
     let count = chart.wheels.len();
     let multi = count > 1;
@@ -229,7 +238,10 @@ impl<'a> Ring<'a> {
             label_radius: wheel.label,
             bodies: Vec::with_capacity(placements.len()),
         };
-        let exact: Vec<_> = placements.iter().map(|p| p.longitude.degrees()).collect();
+        let exact: Vec<_> = placements
+            .iter()
+            .map(|p| body_degrees(&p.longitude))
+            .collect();
         let position = |i: usize| &placements[i].longitude.exact;
         let gap = if multi {
             (34.0 / ring.label_radius).to_degrees()
@@ -237,11 +249,11 @@ impl<'a> Ring<'a> {
             MIN_GAP
         };
         let displays = spread_by(&exact, gap, |a, b| position(a).cmp(position(b)));
-        for (placement, display) in placements.iter().zip(displays) {
+        for ((placement, display), longitude) in placements.iter().zip(displays).zip(exact) {
             let (x, y) = wheel.point(ring.label_radius, display);
             ring.bodies.push(BodyLayout {
                 placement,
-                exact: wheel.point(wheel.band_inner, placement.longitude.degrees()),
+                exact: wheel.point(wheel.band_inner, longitude),
                 // Approach the glyph radially. A straight chord from a crowded
                 // cluster can cross neighboring glyphs before reaching its target.
                 control: wheel.point(wheel.band_inner, display),
@@ -340,7 +352,7 @@ fn aspects(
             .placements
             .iter()
             .find(|p| p.body == reference.body)
-            .map(|p| p.longitude.degrees())
+            .map(|p| body_degrees(&p.longitude))
     };
     let mut ends: Vec<(f64, u8)> = Vec::new();
     let mut annotate = |longitude: f64, mask: u8| {
@@ -515,6 +527,23 @@ mod tests {
             let bodies = &l.rings[0].bodies;
             assert_eq!(bodies[0].exact, bodies[1].exact);
             assert_eq!(bodies[0].glyph.1 > bodies[1].glyph.1, later);
+        }
+    }
+
+    #[test]
+    fn equivalent_longitudes_preserve_exact_glyph_order() {
+        let source = |moon: &str| format!("chart\nSUN 0.17\nLUN {moon}");
+        let decimal = source("0.17000000000000000001");
+        let minutes = source("0:10.2000000000000000006 Ari");
+        assert_eq!(
+            crate::render(&decimal).unwrap(),
+            crate::render(&minutes).unwrap()
+        );
+        for text in [decimal, minutes] {
+            let chart = parse(&text).unwrap();
+            let drawing = layout(&chart, &NEOREGUL);
+            let bodies = &drawing.rings[0].bodies;
+            assert!(bodies[0].glyph.1 < bodies[1].glyph.1);
         }
     }
 

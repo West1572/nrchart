@@ -161,3 +161,65 @@ fn ring_ids_metadata_and_overrides() {
     assert!(single.contains("<desc>ref A&amp;B</desc>"));
     assert!(!single.contains("legend"));
 }
+
+#[test]
+fn repeated_orientation_resolves_all_ids_but_only_uses_the_first() {
+    let errors = |first: &str, second: &str| {
+        parse(&format!(
+            "settings\norient {first}\norient {second}\nend\nchart"
+        ))
+        .unwrap_err()
+    };
+    let duplicate = Diagnostic::new(3, 1, "duplicate setting 'orient' (first defined on line 2)");
+    assert_eq!(
+        errors("asc X", "asc Y"),
+        [
+            Diagnostic::new(2, 12, "unknown chart 'X'"),
+            duplicate.clone(),
+            Diagnostic::new(3, 12, "unknown chart 'Y'")
+        ]
+    );
+    assert_eq!(errors("aries", "asc A"), [duplicate]);
+}
+
+#[test]
+fn directives_take_precedence_over_incomplete_operators() {
+    let errors = |line: &str| parse(&format!("chart\n{line}")).unwrap_err();
+    for axis in ["ASC", "MC"] {
+        assert_eq!(
+            errors(&format!("{axis} -abc R")),
+            [
+                Diagnostic::new(2, axis.len() + 2, "invalid position '-abc'"),
+                Diagnostic::new(2, axis.len() + 7, format!("{axis} cannot be retrograde"))
+            ]
+        );
+    }
+    assert_eq!(
+        errors("H1 -abc R"),
+        [
+            Diagnostic::new(2, 1, "missing houses H2, H3, H4, H5, H6"),
+            Diagnostic::new(2, 4, "invalid position '-abc'"),
+            Diagnostic::new(2, 9, "a house cusp cannot be retrograde")
+        ]
+    );
+    assert_eq!(
+        errors("node -abc"),
+        [Diagnostic::new(2, 6, "expected 'mean' or 'true'")]
+    );
+    assert_eq!(
+        errors("H1 -90- MAR"),
+        [Diagnostic::new(
+            2,
+            4,
+            "move this aspect into 'aspects A … end'"
+        )]
+    );
+    assert_eq!(
+        errors("SUN -abc"),
+        [Diagnostic::new(
+            2,
+            5,
+            "malformed aspect '-abc'; write it as -90-"
+        )]
+    );
+}

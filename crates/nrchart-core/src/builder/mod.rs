@@ -95,13 +95,32 @@ pub struct ChartBuilder {
     origin: Origin,
     scope: Scope,
     settings: Settings,
-    orient: Option<(Origin, Option<String>)>,
+    orient: Vec<(Origin, Option<String>, bool)>,
     implicit: bool,
     names: BTreeMap<String, (usize, Origin)>,
     wheels: Vec<WheelBuilder>,
     layers: Vec<LayerBuilder>,
-    slots: BTreeMap<[usize; 2], ([usize; 2], Origin)>,
+    slots: LayerSlots,
 }
+
+#[derive(Default)]
+struct LayerSlots(BTreeMap<[usize; 2], ([usize; 2], Origin)>);
+
+impl LayerSlots {
+    fn claim(&mut self, wheels: [usize; 2], at: Origin) -> Result<(), ([usize; 2], Origin)> {
+        let mut key = wheels;
+        key.sort();
+        match self.0.entry(key) {
+            std::collections::btree_map::Entry::Occupied(e) => Err(*e.get()),
+            std::collections::btree_map::Entry::Vacant(e) => {
+                e.insert((wheels, at));
+                Ok(())
+            }
+        }
+    }
+}
+
+pub(crate) use aspects::validate_layers;
 
 impl ChartBuilder {
     /// Start an empty drawing.
@@ -223,8 +242,6 @@ impl ChartBuilder {
             self.scope.error(at, Part::Entity, ErrorKind::Incomplete)
         }
         if let Some((a, b)) = a.zip(b) {
-            let mut pair = [a, b];
-            pair.sort();
             if a == b && right.is_some() {
                 self.scope.error(
                     at,
@@ -232,7 +249,7 @@ impl ChartBuilder {
                     ErrorKind::RepeatedWheel(self.wheels[a].wheel.name.clone()),
                 )
             } else if complete {
-                if let Some(&(original, first)) = self.slots.get(&pair) {
+                if let Err((original, first)) = self.slots.claim([a, b], at) {
                     self.scope.duplicate(
                         at,
                         Part::Entity,
@@ -240,7 +257,6 @@ impl ChartBuilder {
                         first,
                     )
                 } else {
-                    self.slots.insert(pair, ([a, b], at));
                     layer.layer.wheels = [a, b];
                     layer.valid = true;
                 }
@@ -258,12 +274,12 @@ impl ChartBuilder {
             self.scope
                 .error(self.origin, Part::Entity, ErrorKind::MissingWheel)
         }
-        if let Some((at, id)) = self.orient.take() {
+        for (at, id, first) in std::mem::take(&mut self.orient) {
             let index = match id {
                 Some(id) => self.lookup(&id, Part::Id, at),
                 None => Some(0),
             };
-            if let Some(i) = index {
+            if let Some(i) = index.filter(|_| first) {
                 self.settings.orient = Some(Orientation::Asc(i));
                 if let Some(w) = self.wheels.get(i).filter(|w| !w.asc_declared) {
                     self.scope.error(
