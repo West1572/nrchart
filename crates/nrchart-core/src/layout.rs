@@ -21,6 +21,7 @@ pub(crate) struct Layout<'a> {
     pub wheel: WheelLayout,
     pub sectors: [Sector; 12],
     pub ticks: Vec<Segment>,
+    pub line_numbers: Vec<(Point, usize)>,
     pub badges: Vec<(Point, usize)>,
     pub legend: Point,
     pub rings: Vec<Ring<'a>>,
@@ -180,8 +181,9 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
         })
         .collect();
     let mut badges = Vec::new();
-    let aspects =
-        (!chart.aspects.is_empty()).then(|| aspects(chart, &wheel, &rings, theme, &mut badges));
+    let mut line_numbers = Vec::new();
+    let aspects = (!chart.aspects.is_empty())
+        .then(|| aspects(chart, &wheel, &rings, theme, &mut badges, &mut line_numbers));
     Layout {
         title: chart
             .settings
@@ -197,6 +199,7 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
         wheel,
         sectors,
         ticks,
+        line_numbers,
         badges,
         legend,
         rings,
@@ -330,6 +333,7 @@ fn aspects(
     rings: &[Ring],
     theme: &Style,
     badges: &mut Vec<(Point, usize)>,
+    line_numbers: &mut Vec<(Point, usize)>,
 ) -> Vec<AspectLayout> {
     let mut items = Vec::new();
     let mut placed = Vec::new();
@@ -342,6 +346,7 @@ fn aspects(
             .find(|p| p.body == reference.body)
             .map(|p| p.longitude.degrees())
     };
+    let mut fans = std::collections::BTreeMap::new();
     let mut ends: Vec<(f64, u8)> = Vec::new();
     let mut annotate = |longitude: f64, mask: u8| {
         let angle = longitude.rem_euclid(360.);
@@ -368,6 +373,19 @@ fn aspects(
         let from = layout.point(layout.aspect, a);
         let to = layout.point(layout.aspect, b);
 
+        if rings.len() > 1 {
+            for (reference, start, end, mask) in [
+                (aspect.from, from, to, masks[0]),
+                (aspect.to, to, from, masks[1]),
+            ] {
+                let key = chart.wheels[reference.wheel]
+                    .position(reference.body)
+                    .expect("validated endpoint");
+                fans.entry(key)
+                    .or_insert_with(Vec::new)
+                    .push((start, end, mask));
+            }
+        }
         annotate(a, masks[0]);
         annotate(b, masks[1]);
         let glyph = aspect_position(
@@ -386,8 +404,14 @@ fn aspects(
         });
     }
     if rings.len() > 1 {
-        let angles: Vec<_> = ends.iter().map(|e| e.0).collect();
-        for ((_, mask), angle) in ends.into_iter().zip(crate::geometry::spread(&angles, 7.5)) {
+        let dots: Vec<_> = ends
+            .iter()
+            .map(|e| layout.point(layout.aspect, e.0))
+            .collect();
+        for fan in fans.values() {
+            label_pair(fan, &dots, &placed, line_numbers);
+        }
+        for (angle, mask) in clusters(ends) {
             let mut radius = layout.aspect + 14.;
             for index in 0..rings.len() {
                 if mask & (1 << index) != 0 {
@@ -398,6 +422,75 @@ fn aspects(
         }
     }
     items
+}
+
+// Anchor at a real dot. Removing its whole neighbourhood bounds displacement
+// even for a chain of close endpoints wrapping around the circle.
+fn clusters(mut ends: Vec<(f64, u8)>) -> Vec<(f64, u8)> {
+    let near = |a: f64, b: f64| {
+        let d = (a - b).abs();
+        d.min(360. - d) < 8.
+    };
+    let mut result = Vec::new();
+    while !ends.is_empty() {
+        let mut best = 0;
+        let mut angle = 360.;
+        for &(a, _) in &ends {
+            let count = ends.iter().filter(|e| near(a, e.0)).count();
+            if count > best || (count == best && a < angle) {
+                best = count;
+                angle = a;
+            }
+        }
+        if best == 1 {
+            result.extend(ends);
+            break;
+        }
+        let mut mask = 0;
+        ends.retain(|&(a, m)| {
+            if near(a, angle) {
+                mask |= m;
+                false
+            } else {
+                true
+            }
+        });
+        result.push((angle, mask));
+    }
+    result
+}
+
+// Commit both labels together. Stagger them so narrow forks remain legible.
+fn label_pair(
+    fan: &[(Point, Point, u8)],
+    dots: &[Point],
+    glyphs: &[Point],
+    numbers: &mut Vec<(Point, usize)>,
+) {
+    let &[(_, _, a), (_, _, b)] = fan else { return };
+    if a == b || !a.is_power_of_two() || !b.is_power_of_two() {
+        return;
+    }
+    let mut pair = [((0., 0.), 0); 2];
+    for (i, &(p, q, mask)) in fan.iter().enumerate() {
+        let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+        let length = dx.hypot(dy);
+        let offset = if mask < a.max(b) { 32. } else { 48. };
+        if length <= 2. * offset {
+            return;
+        }
+        let at = (p.0 + dx * offset / length, p.1 + dy * offset / length);
+        let distance = |(x, y): Point| (at.0 - x).hypot(at.1 - y);
+        if distance_to_segment(at, (p, fan[1 - i].1)) < 8.
+            || dots.iter().any(|&d| distance(d) < 11.)
+            || glyphs.iter().any(|&g| distance(g) < 17.)
+            || numbers.iter().any(|&(n, _)| distance(n) < 14.)
+        {
+            return;
+        }
+        pair[i] = (at, mask.trailing_zeros() as usize);
+    }
+    numbers.extend(pair);
 }
 
 const EPS: f64 = 1e-10;
@@ -713,6 +806,123 @@ mod tests {
 mod several_charts {
     use super::*;
     use crate::parse;
+
+    const THEMES: [&str; 6] = ["neoregul", "iris", "classic", "ink", "slate", "eclipse"];
+
+    fn distance(p: Point, q: Point) -> f64 {
+        (p.0 - q.0).hypot(p.1 - q.1)
+    }
+
+    #[test]
+    fn clusters_wrap_and_ignore_input_order() {
+        let mut ends = vec![(356., 1), (0., 2), (4., 4), (8., 8)];
+        let expected = vec![(0., 7), (8., 8)];
+        assert_eq!(clusters(ends.clone()), expected);
+        ends.reverse();
+        assert_eq!(clusters(ends), expected);
+    }
+
+    #[test]
+    fn crowded_numbers_stay_local_and_clear_in_every_theme() {
+        for count in 2..=4 {
+            let mut source = String::new();
+            for id in ["A", "B", "C", "D"].iter().take(count) {
+                source.push_str(&format!(
+                    "chart as {id}\nSUN 356\nMER 359\nVEN 1\nMAR 3\nLUN 6\nJUP 180\nend\n"
+                ));
+            }
+            for id in ["A", "B", "C", "D"].iter().take(count) {
+                source.push_str(&format!("aspects {id}\nmode auto\nend\n"));
+            }
+            let chart = parse(&source).unwrap();
+            for name in THEMES {
+                let result = layout(&chart, crate::theme::resolve(Some(name)).unwrap());
+                let badges = &result.badges;
+                assert_eq!(badges.len(), 2 * count);
+                for (i, &(p, ring)) in badges.iter().enumerate() {
+                    assert_eq!(ring, i % count);
+                    for &(other, _) in &badges[..i] {
+                        assert!(distance(p, other) > 17.9);
+                    }
+                }
+                // Every contributing dot must have its ring in reach, including
+                // the outermost slot at radius 228 and the 4-unit text offset.
+                for item in result.aspects.unwrap() {
+                    let dots = match item {
+                        AspectLayout::Conjunction(p) => [p, p],
+                        AspectLayout::Chord { from, to, .. } => [from, to],
+                    };
+                    for dot in dots {
+                        for i in 0..count {
+                            assert!(badges.iter().any(
+                                |&((x, y), ring)| ring == i && distance((x + 4., y), dot) < 77.
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shared_longitude_labels_both_chords_or_neither() {
+        for count in 2..=4 {
+            for (end, expected) in [(120, 2), (92, 0)] {
+                let mut source =
+                    format!("chart as A\nSUN 0\nMAR 90\nend\nchart as B\nSUN 0\nMAR {end}\nend\n");
+                for id in ["C", "D"].iter().take(count - 2) {
+                    source.push_str(&format!("chart as {id}\nSUN 30\nend\n"));
+                }
+                source.push_str("aspects A\nmode auto\nend\naspects B\nmode auto\nend\n");
+                let chart = parse(&source).unwrap();
+                for name in THEMES {
+                    let theme = crate::theme::resolve(Some(name)).unwrap();
+                    let result = layout(&chart, theme);
+                    let labels = &result.line_numbers;
+                    assert_eq!(labels.len(), expected);
+                    let start = result.wheel.point(160., 0.);
+                    for i in 0..2 {
+                        assert!(result
+                            .badges
+                            .iter()
+                            .any(|&(p, r)| r == i && distance(start, p) < 33.));
+                    }
+                    for (i, &(p, ring)) in labels.iter().enumerate() {
+                        assert_eq!(ring, i);
+                        assert!((distance(p, start) - [32., 48.][i]).abs() < 1e-8);
+                        let to = result.wheel.point(160., [90., 120.][i]);
+                        assert!(distance_to_segment(p, (start, to)) < 1e-8);
+                        assert!(labels[..i]
+                            .iter()
+                            .all(|&(other, _)| distance(p, other) >= 14.));
+                        assert!(result
+                            .badges
+                            .iter()
+                            .all(|&(other, _)| distance(p, other) > 15.));
+                        for item in result.aspects.as_ref().unwrap() {
+                            let AspectLayout::Chord {
+                                from, to, glyph, ..
+                            } = *item
+                            else {
+                                panic!()
+                            };
+                            assert!(distance(p, glyph) >= 17.);
+                            assert!(distance(p, from) >= 11. && distance(p, to) >= 11.);
+                        }
+                    }
+                    if expected == 2 {
+                        let svg = crate::render(&format!("settings\ntheme {name}\nend\n{source}"))
+                            .unwrap();
+                        assert_eq!(
+                            svg.matches(&format!(r#"r="6.5" fill="{}""#, theme.glyph_gap))
+                                .count(),
+                            2
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn exact_pairs_preserve_first_direction_and_match_reversed_contributors() {
