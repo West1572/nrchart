@@ -251,6 +251,16 @@ fn write_annotations(svg: &mut String, layout: &Layout, theme: &Style) -> fmt::R
             i + 1
         )
     };
+    for &((x, y), index) in &layout.line_numbers {
+        dot(svg, (x, y), 6.5, theme.glyph_gap)?;
+        writeln!(
+            svg,
+            r#"<text x="{}" y="{}">{}</text>"#,
+            Number(x),
+            Number(y + 4.),
+            index + 1
+        )?;
+    }
     for &(position, index) in &layout.badges {
         badge(svg, position, index)?;
     }

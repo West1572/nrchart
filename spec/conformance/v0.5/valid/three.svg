@@ -446,20 +446,18 @@
 <path transform="translate(220 380) scale(0.16) translate(-50 -50)" d="M 18 18 L 82 18 L 82 82 L 18 82 Z" fill="none" stroke="#FF9292" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 <g fill="#FFF5DD" font-family="Montserrat, 'Open Sans', sans-serif" font-size="12" text-anchor="middle">
-<circle cx="122.28" cy="290.14" r="3" fill="#FFCE64"/>
-<text x="130.28" y="294.14">1</text>
-<circle cx="104.31" cy="289.11" r="3" fill="#BFACFF"/>
-<text x="112.31" y="293.11">2</text>
+<circle cx="122" cy="300" r="3" fill="#FFCE64"/>
+<text x="130" y="304">1</text>
+<circle cx="104" cy="300" r="3" fill="#BFACFF"/>
+<text x="112" y="304">2</text>
+<circle cx="86" cy="300" r="3" fill="#69DCD9"/>
+<text x="94" y="304">3</text>
 <circle cx="296" cy="474" r="3" fill="#FFCE64"/>
 <text x="304" y="478">1</text>
 <circle cx="296" cy="492" r="3" fill="#BFACFF"/>
 <text x="304" y="496">2</text>
 <circle cx="296" cy="510" r="3" fill="#69DCD9"/>
 <text x="304" y="514">3</text>
-<circle cx="122.48" cy="312.89" r="3" fill="#FFCE64"/>
-<text x="130.48" y="316.89">1</text>
-<circle cx="104.53" cy="314.23" r="3" fill="#69DCD9"/>
-<text x="112.53" y="318.23">3</text>
 <circle cx="296" cy="-140" r="3" fill="#FFCE64"/>
 <text x="304" y="-136">1</text>
 <circle cx="296" cy="-60" r="3" fill="#BFACFF"/>
