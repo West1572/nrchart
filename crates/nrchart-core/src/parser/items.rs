@@ -46,16 +46,26 @@ impl<'a> Line<'a, '_> {
         self.skip_spaces();
         let rest = self.rest;
         let pos = self.next_token();
-        if let Some(op) = pos.filter(|t| malformed_operator(t.text, self.rest)) {
+        let house = key
+            .strip_prefix('h')
+            .filter(|v| !v.starts_with(['0', '+']))
+            .and_then(|v| v.parse::<u8>().ok())
+            .filter(|n| (1..=12).contains(n));
+        if let Some(op) = pos {
             if op.text.starts_with('-') && op.text.ends_with('-') && op.text.len() > 2 {
                 self.error(
                     op.column,
                     format!("move this aspect into 'aspects {name} … end'"),
-                )
-            } else {
-                self.malformed(op)
+                );
+                return;
             }
-            return;
+            if house.is_none()
+                && !matches!(key, "asc" | "mc" | "node")
+                && malformed_operator(op.text, self.rest)
+            {
+                self.malformed(op);
+                return;
+            }
         }
         if key == "node"
             || (key == "lilith"
@@ -95,12 +105,7 @@ impl<'a> Line<'a, '_> {
             "asc" => Some(Target::Axis(Axis::Asc)),
             "mc" => Some(Target::Axis(Axis::Mc)),
             _ => {
-                if let Some(n) = key
-                    .strip_prefix('h')
-                    .filter(|v| !v.starts_with(['0', '+']))
-                    .and_then(|v| v.parse::<u8>().ok())
-                    .filter(|n| (1..=12).contains(n))
-                {
+                if let Some(n) = house {
                     Some(Target::House(n))
                 } else {
                     self.body(first).map(Target::Body)

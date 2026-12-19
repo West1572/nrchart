@@ -1,6 +1,6 @@
 use std::fmt;
 
-/// An error with a one-based source location, or (0, 0) for external options.
+/// An error with a one-based source location, or (0, 0) when no source location is available.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
     /// The one-based source line.

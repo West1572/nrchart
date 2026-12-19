@@ -35,18 +35,35 @@ pub fn render_with_options(
 /// the parse-time snapshots in `Chart::title` and `Chart::aspects`.
 ///
 /// Requires one to four wheels (which may be empty), at most one placement
-/// per body and two resolved endpoints for each aspect. Invalid settings and
-/// layer wheel indices have no source location (line 0, column 0).
+/// per body and valid manual lines even in disabled layers. Endpoint wheels
+/// must follow header order. Model errors use (0, 0) unless a manual line
+/// retains its source line, in which case the column is 1.
 pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
     if !validation::wheel_count(chart.wheels.len()) {
-        return Err(vec![Diagnostic::new(1, 1, "expected one to four wheels")]);
+        return Err(vec![Diagnostic::new(0, 0, "expected one to four wheels")]);
     }
     let style = theme::resolve(chart.settings.theme.as_deref())
         .map_err(|message| vec![Diagnostic::new(0, 0, message)])?;
     let model_error = |message| vec![Diagnostic::new(0, 0, message)];
-    if matches!(chart.settings.orient, Some(crate::Orientation::Asc(i)) if !validation::wheel_index(i, chart.wheels.len()))
-    {
-        return Err(model_error("unknown orientation wheel"));
+    let mut current = chart.clone();
+    if let Some(crate::Orientation::Asc(i)) = current.settings.orient {
+        let wheel = current
+            .wheels
+            .get_mut(i)
+            .ok_or_else(|| model_error("unknown orientation wheel"))?;
+        if wheel.asc.is_none() {
+            let Some(houses) = &wheel.houses else {
+                return Err(vec![Diagnostic::new(
+                    0,
+                    0,
+                    format!("orient asc requires ASC or H1 in chart '{}'", wheel.name),
+                )]);
+            };
+            wheel.asc = Some(crate::Point {
+                longitude: houses.0[0].clone(),
+                derived: true,
+            });
+        }
     }
     if let Some(value) = &chart.settings.canvas {
         validation::validate_canvas(value).map_err(model_error)?;
@@ -68,7 +85,7 @@ pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
             validation::validate_orb_value(value).map_err(model_error)?;
         }
     }
-    let mut current = chart.clone();
+    crate::builder::validate_layers(chart)?;
     current.aspects = crate::aspects::resolve(chart);
     render_styled(&current, style)
 }
@@ -83,24 +100,9 @@ fn render_styled(chart: &Chart, theme: &Style) -> Result<String, Vec<Diagnostic>
         for (i, placement) in wheel.placements.iter().enumerate() {
             if validation::placed(&wheel.placements[..i], placement.body) {
                 return Err(vec![Diagnostic::new(
-                    1,
-                    1,
+                    0,
+                    0,
                     format!("duplicate placement for '{}'", placement.body.code()),
-                )]);
-            }
-        }
-    }
-    for aspect in &chart.aspects {
-        for endpoint in [aspect.from, aspect.to] {
-            if validation::endpoint(&chart.wheels, endpoint).is_none() {
-                return Err(vec![Diagnostic::new(
-                    aspect.line.max(1),
-                    1,
-                    format!(
-                        "unresolved aspect endpoint '{}' on wheel {}",
-                        endpoint.body.code(),
-                        endpoint.wheel
-                    ),
                 )]);
             }
         }
