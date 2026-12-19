@@ -1,3 +1,4 @@
+use crate::exact::Angle;
 use std::fmt;
 
 /// A sign of the zodiac.
@@ -198,14 +199,17 @@ const MINUTES_PER_SIGN: u32 = 30 * 60;
 
 /// An ecliptic longitude in [0, 360) and its truncated display position.
 /// Source decimals can round across a minute boundary when converted to f64.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Longitude {
+    pub(crate) exact: Angle,
     degrees: f64,
     whole_minutes: u32,
 }
 
 impl Longitude {
     /// Normalizes finite degrees into [0, 360). Returns `None` for non-finite input.
+    /// Canonical whole minutes retain their exact minute value. Otherwise the
+    /// normalized float's shortest round-trip decimal supplies the exact angle.
     pub fn from_degrees(degrees: f64) -> Option<Self> {
         if !degrees.is_finite() {
             return None;
@@ -219,8 +223,14 @@ impl Longitude {
         // Compare with the canonical representation of the nearest whole minute
         // so every minute constructed as n / 60 round-trips.
         let nearest = (degrees * 60.0).round() as u32;
+        let exact = if degrees == f64::from(nearest) / 60.0 {
+            Angle::minutes(nearest)
+        } else {
+            Angle::components(&[&degrees.to_string()], 0)?
+        };
         let whole_minutes = nearest - u32::from(degrees < f64::from(nearest) / 60.0);
         Some(Self {
+            exact,
             degrees,
             whole_minutes,
         })
@@ -238,30 +248,39 @@ impl Longitude {
         Some(Self {
             degrees: f64::from(minutes) / 60.0,
             whole_minutes: minutes,
+            exact: Angle::minutes(minutes),
         })
     }
 
     /// Returns the stored longitude in decimal degrees.
-    pub fn degrees(self) -> f64 {
+    pub fn degrees(&self) -> f64 {
         self.degrees
     }
 
     /// Returns the zodiac sign of the whole arc-minute position.
-    pub fn sign(self) -> Sign {
+    pub fn sign(&self) -> Sign {
         Sign::ALL[(self.whole_minutes / MINUTES_PER_SIGN) as usize]
     }
 
     /// Returns the degree within the sign, from 0 to 29.
-    pub fn degree_in_sign(self) -> u8 {
+    pub fn degree_in_sign(&self) -> u8 {
         (self.whole_minutes % MINUTES_PER_SIGN / 60) as u8
     }
 
     /// Returns the arc-minute within the degree, from 0 to 59.
-    pub fn minute(self) -> u8 {
+    pub fn minute(&self) -> u8 {
         (self.whole_minutes % 60) as u8
     }
 
-    pub(crate) fn opposite(self) -> Self {
+    pub(crate) fn from_exact(degrees: f64, exact: Angle) -> Self {
+        Self {
+            degrees,
+            whole_minutes: exact.whole_minutes(),
+            exact,
+        }
+    }
+
+    pub(crate) fn opposite(&self) -> Self {
         let minutes = (self.whole_minutes + 10800) % 21600;
         let degrees = if self.whole_minutes < 10800 {
             (self.degrees + 180.0).min(360.0_f64.next_down())
@@ -271,13 +290,17 @@ impl Longitude {
         Self {
             degrees,
             whole_minutes: minutes,
+            exact: self.exact.opposite(),
         }
     }
+}
 
-    pub(crate) fn with_source_minutes(mut self, minutes: u32) -> Self {
-        debug_assert!(minutes < 12 * MINUTES_PER_SIGN);
-        self.whole_minutes = minutes;
-        self
+impl Wheel {
+    pub(crate) fn position(&self, body: Body) -> Option<&Angle> {
+        self.placements
+            .iter()
+            .find(|p| p.body == body)
+            .map(|p| &p.longitude.exact)
     }
 }
 
@@ -296,15 +319,12 @@ pub struct Placement {
 
 /// Twelve house cusps in numerical order.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Houses(
-    pub(crate) [Longitude; 12],
-    pub(crate) [crate::exact::Angle; 12],
-);
+pub struct Houses(pub(crate) [Longitude; 12]);
 
 impl Houses {
     /// Returns the cusp for house 1 through 12, or None outside that range.
     pub fn cusp(&self, number: usize) -> Option<Longitude> {
-        self.0.get(number.checked_sub(1)?).copied()
+        self.0.get(number.checked_sub(1)?).cloned()
     }
 }
 
@@ -380,8 +400,6 @@ pub struct Wheel {
     pub asc: Option<Point>,
     /// Explicit or inferred midheaven.
     pub mc: Option<Point>,
-    /// Source-exact positions indexed by body, independent of layout order.
-    pub(crate) positions: [Option<crate::exact::Angle>; Body::ALL.len()],
     /// Placements in source order.
     pub placements: Vec<Placement>,
     /// All twelve cusps when houses are declared.
@@ -408,12 +426,14 @@ pub struct Aspect {
     pub to: BodyRef,
     /// Declared relationship between the endpoints.
     pub kind: AspectKind,
-    /// One-based manual source line, or zero for an automatic match.
+    /// One-based manual source line. Zero indicates an automatic match
+    /// or a manual declaration without source information.
     pub line: usize,
 }
 
 impl Aspect {
-    /// Source line for a manual declaration, or None for an automatic match.
+    /// Source line for a manual declaration, or None for automatic matches
+    /// and declarations without a source line.
     pub fn source_line(&self) -> Option<usize> {
         (self.line != 0).then_some(self.line)
     }
@@ -507,19 +527,17 @@ pub struct Point {
     pub(crate) longitude: Longitude,
     /// Whether this point came from a house.
     pub derived: bool,
-    pub(crate) exact: crate::exact::Angle,
 }
 
 impl Point {
     /// Returns the position used for layout.
     pub fn longitude(&self) -> Longitude {
-        self.longitude
+        self.longitude.clone()
     }
 
     /// Replaces this axis with an explicit position in decimal degrees.
     pub fn set_longitude(&mut self, longitude: Longitude) {
         self.longitude = longitude;
-        self.exact = crate::exact::Angle::new(&longitude.degrees().to_string(), 0);
         self.derived = false;
     }
 }

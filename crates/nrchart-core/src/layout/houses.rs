@@ -80,8 +80,11 @@ pub(super) fn layout(
         let Some(point) = point.as_ref().filter(|_| visible) else {
             continue;
         };
-        ends.extend([point.exact.clone(), point.exact.opposite()]);
-        for (i, longitude) in [point.longitude, point.longitude.opposite()]
+        ends.extend([
+            point.longitude.exact.clone(),
+            point.longitude.exact.opposite(),
+        ]);
+        for (i, longitude) in [point.longitude.clone(), point.longitude.opposite()]
             .into_iter()
             .enumerate()
         {
@@ -123,10 +126,10 @@ pub(super) fn layout(
     if let Some(houses) = data.houses.as_ref().filter(|_| settings.houses) {
         for (i, name) in NAMES.into_iter().enumerate() {
             // Distinct decimal angles can round to the same SVG coordinates.
-            if ends.contains(&houses.1[i]) {
+            if ends.contains(&houses.0[i].exact) {
                 continue;
             }
-            let cusp = houses.0[i];
+            let cusp = houses.0[i].clone();
             let at = |r| layout.point(r, cusp.degrees());
             lines.push(HouseLine {
                 segment: (at(layout.aspect), at(tick)),

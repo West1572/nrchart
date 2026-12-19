@@ -3,7 +3,7 @@ use std::fmt::{self, Write};
 use crate::glyphs::{body_fill, body_glyph, sign_glyph, ASPECT_PATHS};
 use crate::layout::{layout, AspectLayout, Layout, Ring};
 use crate::theme::{self, Style};
-use crate::{parse, AspectKind, Chart, Diagnostic};
+use crate::{parse, validation, AspectKind, Chart, Diagnostic};
 
 mod houses;
 
@@ -38,21 +38,25 @@ pub fn render_with_options(
 /// per body and two resolved endpoints for each aspect. Invalid settings and
 /// layer wheel indices have no source location (line 0, column 0).
 pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
-    if !(1..=4).contains(&chart.wheels.len()) {
+    if !validation::wheel_count(chart.wheels.len()) {
         return Err(vec![Diagnostic::new(1, 1, "expected one to four wheels")]);
     }
     let style = theme::resolve(chart.settings.theme.as_deref())
         .map_err(|message| vec![Diagnostic::new(0, 0, message)])?;
     let model_error = |message| vec![Diagnostic::new(0, 0, message)];
-    if matches!(chart.settings.orient, Some(crate::Orientation::Asc(i)) if i >= chart.wheels.len())
+    if matches!(chart.settings.orient, Some(crate::Orientation::Asc(i)) if !validation::wheel_index(i, chart.wheels.len()))
     {
         return Err(model_error("unknown orientation wheel"));
     }
     if let Some(value) = &chart.settings.canvas {
-        crate::parser::validate_canvas(value).map_err(model_error)?;
+        validation::validate_canvas(value).map_err(model_error)?;
     }
     for layer in &chart.layers {
-        if layer.wheels.iter().any(|&i| i >= chart.wheels.len()) {
+        if layer
+            .wheels
+            .iter()
+            .any(|&i| !validation::wheel_index(i, chart.wheels.len()))
+        {
             return Err(model_error("unknown aspect layer wheel"));
         }
     }
@@ -61,7 +65,7 @@ pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
         std::iter::once(&chart.settings.filter).chain(chart.layers.iter().map(|l| &l.filter))
     {
         for value in filter.all.iter().chain(filter.orbs.values()) {
-            crate::parser::validate_orb_value(value).map_err(model_error)?;
+            validation::validate_orb_value(value).map_err(model_error)?;
         }
     }
     let mut current = chart.clone();
@@ -70,33 +74,25 @@ pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
 }
 
 fn render_styled(chart: &Chart, theme: &Style) -> Result<String, Vec<Diagnostic>> {
-    let mut placed = [[false; crate::Body::ALL.len()]; 4];
-    for (wheel, slots) in chart.wheels.iter().zip(&mut placed) {
+    for wheel in &chart.wheels {
         if let Some(accent) = &wheel.accent {
-            if accent.len() != 7
-                || !accent.starts_with('#')
-                || !accent[1..].bytes().all(|b| b.is_ascii_hexdigit())
-            {
+            if !validation::accent(accent) {
                 return Err(vec![Diagnostic::new(0, 0, "invalid ring accent")]);
             }
         }
-        for placement in &wheel.placements {
-            let slot = &mut slots[placement.body as usize];
-            if *slot {
+        for (i, placement) in wheel.placements.iter().enumerate() {
+            if validation::placed(&wheel.placements[..i], placement.body) {
                 return Err(vec![Diagnostic::new(
                     1,
                     1,
                     format!("duplicate placement for '{}'", placement.body.code()),
                 )]);
             }
-            *slot = true;
         }
     }
     for aspect in &chart.aspects {
         for endpoint in [aspect.from, aspect.to] {
-            if endpoint.wheel >= chart.wheels.len()
-                || !placed[endpoint.wheel][endpoint.body as usize]
-            {
+            if validation::endpoint(&chart.wheels, endpoint).is_none() {
                 return Err(vec![Diagnostic::new(
                     aspect.line.max(1),
                     1,

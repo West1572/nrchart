@@ -315,6 +315,22 @@ The CLI reports errors on stderr as `file:line:column: error: message`. Lines an
 
 Use `-` as INPUT for stdin. Exit code **0** means success, **1** means chart errors and **2** means invalid arguments or an I/O error. Rendering refuses to overwrite the input file.
 
+## Rust API and architecture
+
+Use `ChartBuilder` to construct a chart directly. The DSL adapter behind `parse` reads tokens and calls the same public builder. The builder validates declarations, derives opposite cusps and missing axes, and resolves aspect layers. `render_chart` takes the resulting `Chart` through layout and SVG generation.
+
+```rust
+use nrchart_core::{builder::Origin, render_chart, Body, ChartBuilder, Longitude};
+
+let mut drawing = ChartBuilder::new();
+drawing.wheel(None, Some("Example".into()), Origin(1))
+    .place(Body::Sun, Longitude::decimal("143.25").unwrap(), false, Origin(2));
+let chart = drawing.build().unwrap();
+let svg = render_chart(&chart).unwrap();
+```
+
+Choose an `Origin` for each declaration to locate errors in your own input. `build()` returns all validation errors together. Each error identifies the affected part of the declaration and has a structured kind. For exact positions use `Longitude::decimal` or `Longitude::in_sign`. Borrow or clone a longitude when reading it from a placement by index.
+
 ## JavaScript API
 
 In a browser module beside `pkg/`, import `init, { render, version }` from `'./pkg/nrchart_wasm.js'` and call `await init()` once before using the package.
@@ -327,7 +343,7 @@ In a browser module beside `pkg/`, import `init, { render, version }` from `'./p
 
 | Path | Contents |
 |---|---|
-| [crates/nrchart-core](crates/nrchart-core) | Rust parser, layout and SVG renderer |
+| [crates/nrchart-core](crates/nrchart-core) | Chart builder, DSL adapter, layout and SVG renderer |
 | [crates/nrchart-cli](crates/nrchart-cli) | Command-line interface |
 | [crates/nrchart-wasm](crates/nrchart-wasm) | Browser bindings and demo |
 | [spec](spec) | Language versions and [conformance fixtures](spec/conformance) |
