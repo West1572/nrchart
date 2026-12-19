@@ -7,6 +7,26 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-19
+
+### Added
+
+- Build charts in Rust with `ChartBuilder` and typed declarations for settings, wheels and aspect layers in the `builder` module. Use `Longitude::decimal` or `Longitude::in_sign` for exact positions. Structured validation errors identify the affected parts and carry caller-supplied origins.
+
+### Changed
+
+- The DSL parser now uses the public builder. The language stays at v0.5. Single-chart SVG output is unchanged except for the glyph order correction below.
+- Ring numbers share a direction when space permits. Nearby aspect endpoints list each contributing ring once per cluster. Two diverging chords at the same longitude also show their own numbers when both fit.
+- **Breaking** — `Longitude` no longer implements `Copy`. Borrow it with `&placement.longitude` or use `placement.longitude.clone()` for an owned value.
+- **Breaking** — `render_chart` checks edited manual aspects even in disabled layers. Use existing bodies in layer order, remove duplicate pairs and check the layer mode and orbs. Keep one layer per wheel or unordered wheel pair. For `Orientation::Asc`, select a wheel with ASC or H1, or clear the setting.
+- **Breaking** — model errors without a source line now use `(0, 0)`. Check for line zero before indexing source text and show those errors without a location. Manual aspects retain their source lines when available.
+
+### Fixed
+
+- Editing a placement's body or longitude now updates automatic aspects, orb checks and exact tie-breaking on the next render.
+- Order glyphs by exact longitude so equivalent positions written in different forms produce the same drawing.
+- Report every unknown chart ID in repeated `orient asc` settings. Diagnose invalid axis, house and node values such as `ASC -abc R` without mistaking them for aspects. Report forbidden retrograde markers and missing houses as well.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added
@@ -110,7 +130,8 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - WebAssembly package for browser use.
 - Conformance suite with example inputs and expected SVGs.
 
-[Unreleased]: https://github.com/West1572/nrchart/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/West1572/nrchart/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/West1572/nrchart/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/West1572/nrchart/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/West1572/nrchart/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/West1572/nrchart/compare/v0.2.0...v0.3.0

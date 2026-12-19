@@ -9,7 +9,7 @@ members = [
 default-members = ["crates/nrchart-core", "crates/nrchart-cli"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["The NRChart Authors"]
@@ -19,7 +19,7 @@ keywords = ["astrology", "natal-chart", "svg", "dsl", "diagram"]
 categories = ["visualization", "rendering", "parser-implementations"]
 
 [workspace.dependencies]
-nrchart-core = { path = "crates/nrchart-core", version = "0.5.0" }
+nrchart-core = { path = "crates/nrchart-core", version = "0.6.0" }
 
 [profile.release]
 lto = true

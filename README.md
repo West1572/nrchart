@@ -6,7 +6,7 @@
 
 ## Status and roadmap
 
-v0.5 is the last library milestone before 1.0. Download the [v0.5.0 release](https://github.com/West1572/nrchart/releases/tag/v0.5.0) to draw several charts together. Existing v0.4 charts require no edits.
+Download the [v0.6.0 release](https://github.com/West1572/nrchart/releases/tag/v0.6.0) for the CLI and WebAssembly package. Rust applications can now build charts directly with `ChartBuilder`. The chart language remains at v0.5.
 
 ## Gallery
 
