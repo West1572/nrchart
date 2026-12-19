@@ -7,27 +7,57 @@ pub(crate) struct Angle {
 }
 
 impl Angle {
-    /// Validated degrees, degrees:minutes or degrees:minutes:seconds.
-    /// Only the last component can have a fraction.
-    pub(crate) fn new(text: &str, offset_degrees: u32) -> Self {
-        let mut seconds = offset_degrees * 3600;
+    pub(crate) fn degrees(value: u16) -> Self {
+        Self {
+            seconds: u32::from(value) * 3600,
+            fraction: Vec::new(),
+        }
+    }
+
+    pub(crate) fn minutes(value: u32) -> Self {
+        Self {
+            seconds: value * 60,
+            fraction: Vec::new(),
+        }
+    }
+
+    pub(crate) fn whole_minutes(&self) -> u32 {
+        self.seconds / 60
+    }
+
+    pub(crate) fn decimal(&self) -> String {
+        let mut s = self.seconds.to_string();
+        if !self.fraction.is_empty() {
+            s.push('.');
+            s.extend(self.fraction.iter().map(|d| char::from(b'0' + d)));
+        }
+        s
+    }
+
+    pub(crate) fn components(parts: &[&str], offset: u32) -> Option<Self> {
+        let mut seconds = offset.checked_mul(3600)?;
         let mut fraction = Vec::new();
-        for (part, scale) in text.split(':').zip([3600, 60, 1]) {
+        for (part, scale) in parts.iter().zip([3600, 60, 1]) {
             let (whole, digits) = part.split_once('.').unwrap_or((part, ""));
-            seconds += whole.parse::<u32>().unwrap() * scale;
+            seconds = seconds.checked_add(whole.parse::<u32>().ok()?.checked_mul(scale)?)?;
             let mut carry = 0;
             for digit in digits.bytes().rev() {
-                let product = u32::from(digit - b'0') * scale + carry;
+                let product = char::from(digit).to_digit(10)? * scale + carry;
                 fraction.push((product % 10) as u8);
                 carry = product / 10;
             }
-            seconds += carry;
+            seconds = seconds.checked_add(carry)?;
         }
         fraction.reverse();
         while fraction.last() == Some(&0) {
             fraction.pop();
         }
-        Self { seconds, fraction }
+        Some(Self { seconds, fraction })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new(text: &str, offset: u32) -> Self {
+        Self::components(&text.split(':').collect::<Vec<_>>(), offset).unwrap()
     }
 
     pub(crate) fn follows(&self, prior: &Self, origin: &Self) -> bool {
@@ -62,7 +92,7 @@ impl Angle {
 
     pub(crate) fn separation(&self, other: &Self) -> Self {
         let direct = self.difference(other);
-        Self::new("360", 0).difference(&direct).min(direct)
+        Self::degrees(360).difference(&direct).min(direct)
     }
 
     #[cfg(test)]

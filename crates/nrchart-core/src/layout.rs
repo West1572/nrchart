@@ -230,7 +230,7 @@ impl<'a> Ring<'a> {
             bodies: Vec::with_capacity(placements.len()),
         };
         let exact: Vec<_> = placements.iter().map(|p| p.longitude.degrees()).collect();
-        let position = |i: usize| &source.positions[placements[i].body as usize];
+        let position = |i: usize| &placements[i].longitude.exact;
         let gap = if multi {
             (34.0 / ring.label_radius).to_degrees()
         } else {
@@ -285,7 +285,7 @@ fn visible_aspects(chart: &Chart) -> Vec<(&crate::Aspect, [u8; 2])> {
     let mut visible: Vec<(&crate::Aspect, [u8; 2])> = Vec::new();
     let mut seen = std::collections::BTreeMap::new();
     for aspect in &chart.aspects {
-        let exact = |r: BodyRef| chart.wheels[r.wheel].positions[r.body as usize].as_ref();
+        let exact = |r: BodyRef| chart.wheels[r.wheel].position(r.body);
         let (a, b) = (exact(aspect.from), exact(aspect.to));
         let masks = [1u8 << aspect.from.wheel, 1u8 << aspect.to.wheel];
         if chart.wheels.len() > 1 && a.is_some() && b.is_some() {

@@ -1,13 +1,14 @@
 //! NRChart core — Astrology as Code.
 //!
-//! Pure function: NRChart source text → SVG. No I/O, network, clock or
-//! ephemeris calculations: positions come from the source text.
+//! Build charts with [`ChartBuilder`] or [`parse`] and draw them with [`render_chart`]. No I/O, network, clock or
+//! ephemeris calculations: positions come from the caller.
 //!
-//! Pipeline: `parse → resolve → layout → svg`.
+//! Pipeline: `declarations → build → resolve → layout → svg`.
 
 #![warn(missing_docs)]
 
 mod aspects;
+pub mod builder;
 mod diagnostic;
 mod exact;
 #[doc(hidden)]
@@ -15,7 +16,11 @@ pub mod glyphs;
 mod layout;
 mod model;
 mod parser;
+#[cfg(test)]
+mod parser_tests;
+mod validation;
 
+pub use builder::ChartBuilder;
 pub use diagnostic::Diagnostic;
 pub use model::{Aspect, AspectKind, Body, BodyRef, Chart, Longitude, Placement, Sign, Wheel};
 pub use model::{

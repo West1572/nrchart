@@ -21,7 +21,7 @@ impl Orb {
             None => kind.orb().to_string(),
         };
         Self {
-            limit: Angle::new(&display, 0),
+            limit: Angle::components(&[&display], 0).unwrap_or_else(|| Angle::degrees(0)),
             display,
         }
     }
@@ -40,15 +40,10 @@ pub(crate) fn validate_orb(
     b: &Angle,
     kind: AspectKind,
     orb: &Orb,
-) -> Result<(), String> {
+) -> Result<(), (String, String)> {
     let separation = a.separation(b);
-    if separation.difference(&Angle::new("0", kind.angle().into())) > orb.limit {
-        let limit = &orb.display;
-        return Err(format!(
-            "is {}° apart; expected {}° ± {limit}°",
-            separation.rounded_degrees(),
-            kind.angle()
-        ));
+    if separation.difference(&Angle::degrees(kind.angle())) > orb.limit {
+        return Err((separation.rounded_degrees(), orb.display.clone()));
     }
     Ok(())
 }
@@ -98,18 +93,18 @@ fn search(
         .map(|kind| {
             (
                 kind,
-                Angle::new("0", kind.angle().into()),
+                Angle::degrees(kind.angle()),
                 Orb::new(kind, global, &layer.filter).limit,
             )
         })
         .collect();
     for (i, from) in Body::ALL.into_iter().enumerate() {
-        let Some(a) = &left.positions[from as usize] else {
+        let Some(a) = left.position(from) else {
             continue;
         };
         let start = if first == second { i + 1 } else { 0 };
         for &to in &Body::ALL[start..] {
-            let Some(b) = &right.positions[to as usize] else {
+            let Some(b) = right.position(to) else {
                 continue;
             };
             let separation = a.separation(b);
