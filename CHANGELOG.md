@@ -7,6 +7,22 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The `nrchart-core` and `nrchart-cli` packages are available on crates.io starting with 0.7.0. Install the command with `cargo install nrchart-cli` or add the library with `cargo add nrchart-core`.
+- Draw with your own theme in Rust. The `theme` module exposes `Theme`, `Chord`, the built-in theme constants and lookup by name with `theme::builtin`. Pass any `Theme` to `render_chart_with_theme`.
+- The `neoregul-light` theme, a light counterpart of the new default.
+- Theme fields `house_frame`, which keeps one frame size for a single wheel with and without houses, and `document_accents`, which lets a theme ignore chart `accent` lines.
+
+### Changed
+
+- **Breaking** — the default theme `neoregul` is now dark violet with an opaque background and the Inter font. A single wheel without houses has side 768 instead of 600 (674 with `labels off`) and the wheel itself keeps its size and position. Use `theme neoregul-gold` or `--theme neoregul-gold` for the previous default, byte for byte, with transparent margins.
+- Unknown theme errors list the new names. The words `iris` and `eclipse` are now allowed as chart IDs.
+
+### Removed
+
+- **Breaking** — the `iris` and `eclipse` themes are now unknown and give an error. Use `neoregul-light` in place of `iris` and `neoregul` in place of `eclipse`.
+
 ## [0.6.0] - 2026-12-19
 
 ### Added

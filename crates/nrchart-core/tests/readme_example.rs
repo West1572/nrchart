@@ -11,7 +11,7 @@ fn readme_gallery_matches_rendered_sources() {
             images.insert(name);
         }
     }
-    for theme in ["iris", "eclipse", "classic", "slate", "ink"] {
+    for theme in ["neoregul-light", "neoregul-gold", "classic", "slate", "ink"] {
         assert!(images.contains(format!("houses-{theme}").as_str()));
     }
     assert!(images.contains("houses"));

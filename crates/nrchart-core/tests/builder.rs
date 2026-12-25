@@ -265,7 +265,7 @@ fn invalid_inputs_return_errors_without_panicking() {
 #[test]
 fn canonical_names_scope_duplicates_and_allow_contextual_words() {
     let mut b = ChartBuilder::new();
-    b.setting(Setting::Theme("IRiS".into()), Origin(1));
+    b.setting(Setting::Theme("NEOREGUL-LiGHT".into()), Origin(1));
     b.wheel(
         Some("Ref"),
         Some("text \"with quotes\"\n".into()),
@@ -274,7 +274,7 @@ fn canonical_names_scope_duplicates_and_allow_contextual_words() {
     b.wheel(Some("AnD"), None, Origin(3));
     b.layer("and", Some("ref"), Origin(4));
     let c = b.build().unwrap();
-    assert_eq!(c.settings.theme.as_deref(), Some("iris"));
+    assert_eq!(c.settings.theme.as_deref(), Some("neoregul-light"));
     assert_eq!(c.wheels[0].name, "REF");
     assert_eq!(c.layers[0].wheels, [1, 0]);
     assert!(render_chart(&c)

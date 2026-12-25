@@ -56,7 +56,7 @@ impl<'a> Site<'a> {
             WheelAfterLayer => "charts must precede aspect layers".into(),
             RepeatedWheel(id) => format!("aspect layer names chart '{id}' twice"),
             MissingAsc { id, .. } => format!("orient asc requires ASC or H1 in chart '{id}'"),
-            UnknownTheme(t) => format!("unknown theme '{t}'; expected neoregul, iris, eclipse, classic, slate or ink"),
+            UnknownTheme(t) => format!("unknown theme '{t}'; expected {}", crate::theme::NAMES),
             InvalidAccent => "expected accent colour #RRGGBB".into(),
             MissingHouses(ns) => format!("missing houses {}", ns.iter().map(|n| format!("H{n}")).collect::<Vec<_>>().join(", ")),
             HouseOrder { house: n, previous: p } => format!("house 'H{n}' is declared after 'H{p}'; declare houses in order H1 to H6"),

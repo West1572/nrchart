@@ -19,9 +19,9 @@ In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:800
     textarea { box-sizing: border-box; width: 100%; min-height: 18rem; padding: .75rem; font: 1rem monospace; }
     #preview img { display: block; max-width: 100%; height: auto; }
     #diagnostics:not(:empty) { padding: .5rem; }
-    main:has(#theme option[value="neoregul"]:checked) #diagnostics { color: #B51A26; background: #FFFFFF; }
-    main:has(#theme option[value="iris"]:checked) #diagnostics { color: #AB1634; background: #FFFFFF; }
-    main:has(#theme option[value="eclipse"]:checked) #diagnostics { color: #FFA5A5; background: #160E28; }
+    main:has(#theme option[value="neoregul"]:checked) #diagnostics { color: #EF9A9A; background: #1E192B; }
+    main:has(#theme option[value="neoregul-light"]:checked) #diagnostics { color: #C62828; background: #FFFFFF; }
+    main:has(#theme option[value="neoregul-gold"]:checked) #diagnostics { color: #B51A26; background: #FFFFFF; }
     main:has(#theme option[value="classic"]:checked) #diagnostics { color: #AA1626; background: #FFFFFF; }
     main:has(#theme option[value="slate"]:checked) #diagnostics { color: #FF9D9D; background: #181B20; }
     main:has(#theme option[value="ink"]:checked) #diagnostics { color: #000000; background: #FFFFFF; }
@@ -45,8 +45,8 @@ In crates/nrchart-wasm, run python3 -m http.server and open http://localhost:800
         <label for="theme">Theme</label>
         <select id="theme">
           <option value="neoregul">NeoRegul</option>
-          <option value="iris">Iris</option>
-          <option value="eclipse">Eclipse</option>
+          <option value="neoregul-light">NeoRegul Light</option>
+          <option value="neoregul-gold">NeoRegul Gold</option>
           <option value="classic">Classic</option>
           <option value="slate">Slate</option>
           <option value="ink">Ink</option>

@@ -32,6 +32,14 @@ pub use parser::parse;
 #[doc(hidden)]
 pub mod geometry;
 mod render;
-mod theme;
+pub mod theme;
 
-pub use render::{render, render_chart, render_with_options, RenderOptions};
+pub use render::{
+    render, render_chart, render_chart_with_theme, render_with_options, RenderOptions,
+};
+pub use theme::Theme;
+
+// Compile the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

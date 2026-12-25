@@ -1,13 +1,7 @@
 settings
-  theme eclipse
+  theme neoregul-gold
 end
 chart "Seven aspects"
-  H1 22
-  H2 52
-  H3 82
-  H4 112
-  H5 142
-  H6 172
   SUN 0
   MER 4
   VEN 31

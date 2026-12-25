@@ -27,7 +27,7 @@ pub fn validate_id(id: &str) -> Result<(), ErrorKind> {
     const RESERVED: &str = concat!(
         "settings end title theme canvas orient aries asc houses angles labels chart as mc ",
         "node mean true lilith osculating aspects mode manual auto off on kinds major all orb ",
-        "neoregul iris eclipse classic slate ink r"
+        "neoregul classic slate ink r"
     );
     if !name.starts_with(|c: char| c.is_ascii_alphabetic())
         || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')

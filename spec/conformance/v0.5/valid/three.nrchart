@@ -1,5 +1,5 @@
 settings
-  theme eclipse
+  theme neoregul-gold
   labels off
 end
 chart "Outer" as A

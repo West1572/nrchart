@@ -1,11 +1,11 @@
-use super::{line, Number, Style};
+use super::{line, Number, Theme};
 use crate::layout::{AxisMarker, HouseLayout, Stroke};
 use std::fmt::{self, Write};
 
 pub(super) fn write_houses(
     svg: &mut String,
     houses: &HouseLayout,
-    theme: &Style,
+    theme: &Theme,
     suffix: &str,
 ) -> fmt::Result {
     writeln!(svg, r#"<g id="houses{suffix}" fill="none">"#)?;

@@ -4,7 +4,7 @@ use crate::geometry::{
     TICK_LENGTH_5_DEG,
 };
 
-use crate::{theme::Style, AspectKind, BodyRef, Chart, Placement, Sign};
+use crate::{theme::Theme, AspectKind, BodyRef, Chart, Placement, Sign};
 
 mod houses;
 pub(crate) use houses::{AxisMarker, HouseLayout, Stroke};
@@ -78,7 +78,7 @@ fn body_degrees(position: &crate::Longitude) -> f64 {
     (seconds / 3600.).min(360.0_f64.next_down())
 }
 
-pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
+pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Theme) -> Layout<'a> {
     let count = chart.wheels.len();
     let multi = count > 1;
     let mut wheel = WheelLayout {
@@ -126,11 +126,9 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
         let mut ring = Ring::new(source, &local, display.labels, multi);
         ring.houses = houses;
         ring.outer = radius;
-        ring.accent = source
-            .accent
-            .as_deref()
-            .unwrap_or(theme.layer_accents[index]);
-        ring.pointer = source.accent.as_deref().unwrap_or(theme.pointer);
+        let accent = source.accent.as_deref().filter(|_| theme.document_accents);
+        ring.accent = accent.unwrap_or(theme.layer_accents[index]);
+        ring.pointer = accent.unwrap_or(theme.pointer);
         rings.push(ring);
     }
     rings.reverse();
@@ -138,6 +136,10 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Style) -> Layout<'a> {
         place_ring_numbers(&mut rings);
     }
     let mut padding = rings[0].houses.as_ref().map_or(0.0, HouseLayout::padding);
+    if theme.house_frame {
+        let labels = chart.wheels[0].effective_display(&chart.settings).labels;
+        padding = padding.max(HouseLayout::frame(labels));
+    }
     let mut size = 2.0 * (CENTER + padding);
     let mut top = -padding;
     let mut legend = (0., 0.);
@@ -343,7 +345,7 @@ fn aspects(
     chart: &Chart,
     layout: &WheelLayout,
     rings: &[Ring],
-    theme: &Style,
+    theme: &Theme,
     badges: &mut Vec<(Point, usize)>,
     line_numbers: &mut Vec<(Point, usize)>,
 ) -> Vec<AspectLayout> {
@@ -554,7 +556,7 @@ fn aspect_position<'a>(
     to: Point,
     placed: &[Point],
     houses: impl IntoIterator<Item = &'a HouseLayout>,
-    theme: &Style,
+    theme: &Theme,
 ) -> Point {
     let mid = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
     let (dx, dy) = (from.0 - mid.0, from.1 - mid.1);
@@ -610,13 +612,13 @@ fn aspect_position<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{parse, theme::NEOREGUL};
+    use crate::{parse, theme::NEOREGUL_GOLD};
 
     #[test]
     fn spreading_breaks_float_ties_by_source_angle_then_input_order() {
         for (sun, later) in [("10.00000000000000001", true), ("10.0", false)] {
             let chart = parse(&format!("chart\nSUN {sun}\nLUN 10")).unwrap();
-            let l = layout(&chart, &NEOREGUL);
+            let l = layout(&chart, &NEOREGUL_GOLD);
             let bodies = &l.rings[0].bodies;
             assert_eq!(bodies[0].exact, bodies[1].exact);
             assert_eq!(bodies[0].glyph.1 > bodies[1].glyph.1, later);
@@ -634,7 +636,7 @@ mod tests {
         );
         for text in [decimal, minutes] {
             let chart = parse(&text).unwrap();
-            let drawing = layout(&chart, &NEOREGUL);
+            let drawing = layout(&chart, &NEOREGUL_GOLD);
             let bodies = &drawing.rings[0].bodies;
             assert!(bodies[0].glyph.1 < bodies[1].glyph.1);
         }
@@ -643,14 +645,14 @@ mod tests {
     #[test]
     fn nearest_clear_gap_prefers_first_endpoint_and_allows_tangency() {
         let place =
-            |points: &[Point]| aspect_position((-90., 0.), (90., 0.), points, None, &NEOREGUL);
+            |points: &[Point]| aspect_position((-90., 0.), (90., 0.), points, None, &NEOREGUL_GOLD);
         assert_eq!(place(&[(0., 0.)]), (-20., 0.));
         assert_eq!(place(&[(0., 0.), (-30., 0.)]), (20., 0.));
         assert_eq!(place(&[(0., 0.), (-40., 0.)]), (-20., 0.));
         assert_eq!(place(&[(0., 20.)]), (0., 0.));
         assert_eq!(place(&[(5., 12.)]), (-11., 0.));
         assert_eq!(
-            aspect_position((-32., 0.), (32., 0.), &[(0., 0.)], None, &NEOREGUL),
+            aspect_position((-32., 0.), (32., 0.), &[(0., 0.)], None, &NEOREGUL_GOLD),
             (0., 0.)
         );
     }
@@ -658,15 +660,15 @@ mod tests {
     #[test]
     fn axis_markers_clear_every_possible_gap() {
         let chart = parse(include_str!("../../../examples/houses.nrchart")).unwrap();
-        let l = layout(&chart, &NEOREGUL);
-        let reach = l.wheel.aspect + NEOREGUL.gap_radius;
+        let l = layout(&chart, &NEOREGUL_GOLD);
+        let reach = l.wheel.aspect + NEOREGUL_GOLD.gap_radius;
         for line in &l.rings[0].houses.as_ref().unwrap().lines {
             match line.marker {
                 Some(AxisMarker::Circle {
                     center: (x, y),
                     radius,
                 }) => assert!(
-                    (x - CENTER).hypot(y - CENTER) - radius - NEOREGUL.axis_stroke_width / 2.0
+                    (x - CENTER).hypot(y - CENTER) - radius - NEOREGUL_GOLD.axis_stroke_width / 2.0
                         > reach
                 ),
                 Some(AxisMarker::Arrow { tip, base: (a, b) }) => {
@@ -684,13 +686,13 @@ mod tests {
         // Probe the actual markers with chords beyond the usual aspect ring.
         let probe = |settings: &str, x: f64, y: f64| {
             let chart = parse(&format!("settings\n{settings}\nend\nchart\nASC 0\nMC 90")).unwrap();
-            let l = layout(&chart, &NEOREGUL);
+            let l = layout(&chart, &NEOREGUL_GOLD);
             aspect_position(
                 (x - 90., y),
                 (x + 90., y),
                 &[],
                 l.rings[0].houses.as_ref(),
-                &NEOREGUL,
+                &NEOREGUL_GOLD,
             )
         };
         // The base is at x=-14, the tip at -29. Test both flat and round ends.
@@ -707,7 +709,7 @@ mod tests {
     fn cosmogram_spreads_glyphs_but_preserves_exact_endpoints() {
         let chart =
             parse("chart\n SUN 0\n MER 2\n LUN 180\naspects A\n SUN -OPP- LUN\nend\n").unwrap();
-        let l = layout(&chart, &NEOREGUL);
+        let l = layout(&chart, &NEOREGUL_GOLD);
         assert_eq!(l.center, (300.0, 300.0));
         assert_eq!(l.wheel.origin, 0.0);
         assert_eq!(l.canvas, (600.0, 600.0));
@@ -731,13 +733,13 @@ mod tests {
     #[test]
     fn orientation_uses_resolved_asc_even_when_hidden() {
         let chart = parse(GRID).unwrap();
-        let l = layout(&chart, &NEOREGUL);
+        let l = layout(&chart, &NEOREGUL_GOLD);
         assert_eq!(l.wheel.origin, 0.0);
         let explicit = parse(&format!(
             "settings\norient asc\nhouses off\nangles off\nend\n{GRID}ASC 47"
         ))
         .unwrap();
-        let l = layout(&explicit, &NEOREGUL);
+        let l = layout(&explicit, &NEOREGUL_GOLD);
         assert_eq!(l.wheel.origin, 47.0);
         assert!(l.rings[0].houses.is_none());
         assert_eq!(l.canvas, (600.0, 600.0));
@@ -747,7 +749,11 @@ mod tests {
     fn only_exact_axis_matches_replace_cusps_on_both_sides() {
         for (asc, count) in [("0 Gem", 12), ("60.0000000000000000001", 14)] {
             let chart = parse(&format!("{GRID}ASC {asc}")).unwrap();
-            let houses = layout(&chart, &NEOREGUL).rings.remove(0).houses.unwrap();
+            let houses = layout(&chart, &NEOREGUL_GOLD)
+                .rings
+                .remove(0)
+                .houses
+                .unwrap();
             assert_eq!(houses.lines.len(), count);
             assert_eq!(houses.labels.len(), count);
             for name in ["II", "VIII"] {
@@ -771,7 +777,11 @@ mod tests {
             "mc-ic on\nangles off",
         ] {
             let chart = parse(&format!("settings\n{switches}\nend\n{GRID}")).unwrap();
-            let houses = layout(&chart, &NEOREGUL).rings.remove(0).houses.unwrap();
+            let houses = layout(&chart, &NEOREGUL_GOLD)
+                .rings
+                .remove(0)
+                .houses
+                .unwrap();
             let names: Vec<_> = houses.labels.iter().map(|l| l.name).collect();
             assert_eq!(
                 names,
@@ -787,7 +797,7 @@ mod tests {
     #[test]
     fn single_asc_rotates_arrow_and_retains_retrograde_without_labels() {
         let chart = parse("settings\nlabels off\nend\nchart\nASC 90\nMER 12 R").unwrap();
-        let l = layout(&chart, &NEOREGUL);
+        let l = layout(&chart, &NEOREGUL_GOLD);
         let houses = l.rings[0].houses.as_ref().unwrap();
         assert_eq!(houses.lines.len(), 2);
         assert!(houses.labels.is_empty());
@@ -803,7 +813,7 @@ mod tests {
     #[test]
     fn houses_rotate_about_the_same_center() {
         let chart = parse(include_str!("../../../examples/houses.nrchart")).unwrap();
-        let l = layout(&chart, &NEOREGUL);
+        let l = layout(&chart, &NEOREGUL_GOLD);
         assert_eq!(l.center, (300.0, 300.0));
         assert_eq!(l.wheel.origin, 259.0);
         assert_eq!(l.view_box, ((-84.0, -84.0), (768.0, 768.0)));
@@ -836,7 +846,14 @@ mod several_charts {
     use super::*;
     use crate::parse;
 
-    const THEMES: [&str; 6] = ["neoregul", "iris", "classic", "ink", "slate", "eclipse"];
+    const THEMES: [&str; 6] = [
+        "neoregul",
+        "neoregul-light",
+        "neoregul-gold",
+        "classic",
+        "slate",
+        "ink",
+    ];
 
     fn distance(p: Point, q: Point) -> f64 {
         (p.0 - q.0).hypot(p.1 - q.1)
@@ -966,7 +983,7 @@ mod several_charts {
     #[test]
     fn distinct_conjunctions_with_one_midpoint_keep_both_dots() {
         let chart = parse("chart as A\nSUN 359\nMAR 1\nend\nchart as B\nSUN 358\nMAR 2\nend\naspects A\nSUN -0- MAR\nend\naspects B\nSUN -0- MAR\nend").unwrap();
-        let result = layout(&chart, &crate::theme::NEOREGUL);
+        let result = layout(&chart, &crate::theme::NEOREGUL_GOLD);
         assert_eq!(result.aspects.unwrap().len(), 2);
         assert_eq!(
             result.badges.iter().map(|b| b.1).collect::<Vec<_>>(),
@@ -983,12 +1000,12 @@ mod ring_numbers {
     #[test]
     fn screen_noon_then_clockwise_on_ties() {
         let chart = parse("chart as A\nSUN 0\nend\nchart as B\nSUN 90\nend").unwrap();
-        let result = layout(&chart, &theme::NEOREGUL);
+        let result = layout(&chart, &theme::NEOREGUL_GOLD);
         for ring in &result.rings {
             assert_eq!(ring.badge, ring.number_at(270.));
         }
         let chart = parse("chart as A\nSUN 270\nend\nchart as B\nSUN 90\nend").unwrap();
-        let result = layout(&chart, &theme::NEOREGUL);
+        let result = layout(&chart, &theme::NEOREGUL_GOLD);
         for ring in &result.rings {
             assert_eq!(ring.badge, ring.number_at(265.5));
         }
@@ -1005,7 +1022,14 @@ mod ring_numbers {
                 source.push_str(&format!("aspects {id}\nSUN -180- LUN\nend\n"));
             }
             let chart = parse(&source).unwrap();
-            for name in ["neoregul", "iris", "classic", "ink", "slate", "eclipse"] {
+            for name in [
+                "neoregul",
+                "neoregul-light",
+                "neoregul-gold",
+                "classic",
+                "slate",
+                "ink",
+            ] {
                 let result = layout(&chart, theme::resolve(Some(name)).unwrap());
                 assert_eq!(result.badges.len(), 2 * count);
                 let mut direction = None;
@@ -1060,7 +1084,7 @@ mod ring_numbers {
     #[test]
     fn disjoint_free_arcs_use_each_rings_nearest_direction() {
         let chart = parse("chart as A\nASC 0\nend\nchart as B\nASC 0\nend").unwrap();
-        let mut result = layout(&chart, &theme::NEOREGUL);
+        let mut result = layout(&chart, &theme::NEOREGUL_GOLD);
         // Block complementary semicircles with synthetic radial strokes.
         for (ring, start) in result.rings.iter_mut().zip([180, 0]) {
             let lines = &mut ring.houses.as_mut().unwrap().lines;

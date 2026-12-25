@@ -1,78 +1,235 @@
-#[derive(Clone, Copy)]
-pub(crate) struct Chord {
+//! Wheel themes: the palette, stroke widths and glyph sizes of an SVG.
+//!
+//! Pick a built-in theme by name with [`builtin`], or derive a custom one from a
+//! built-in constant and draw with [`crate::render_chart_with_theme`]:
+//!
+//! ```
+//! use nrchart_core::theme::{Theme, NEOREGUL_LIGHT};
+//!
+//! const MINE: Theme = Theme { disc: "#FFFCF6", glyph_gap: "#FFFCF6", ..NEOREGUL_LIGHT };
+//! ```
+//!
+//! Colours are written into SVG paint attributes as given, so any CSS paint works,
+//! including `var(--name)` for inline SVG. Strings are not escaped: supply valid
+//! double-quoted attribute values.
+
+/// Stroke paint of one aspect family.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chord {
+    /// Line, endpoint and glyph colour.
     pub color: &'static str,
+    /// SVG `stroke-dasharray` of the line, or a solid line.
     pub dash: Option<&'static str>,
 }
 
-/// Fully resolved SVG style. Layer accents and interface colours are reserved for multi-wheel charts.
-pub(crate) struct Style {
+/// Complete SVG style of a drawing. Sizes and widths are in viewBox units.
+///
+/// Build a custom theme from a built-in one with struct update syntax. This also
+/// keeps your code compiling when a later version adds fields.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Theme {
+    /// Background behind the wheel, or a transparent canvas.
     pub canvas: Option<&'static str>,
+    /// Per-sign band fills from Aries, replacing `band`.
     pub sector_fills: Option<[&'static str; 12]>,
+    /// Inner disc fill.
     pub disc: &'static str,
+    /// Zodiac band fill.
     pub band: &'static str,
+    /// Band edges and sign dividers.
     pub divider: &'static str,
+    /// Band edge and divider width.
     pub divider_width: f64,
+    /// Degree scale ticks.
     pub scale: &'static str,
+    /// Degree scale width.
     pub scale_width: f64,
+    /// Body pointers on the scale.
     pub pointer: &'static str,
+    /// Body pointer width.
     pub pointer_width: f64,
+    /// Sign glyph stroke.
     pub sign_glyph: &'static str,
+    /// Sign glyph scale.
     pub sign_scale: f64,
+    /// Sign glyph stroke width after scaling.
     pub sign_width: f64,
+    /// Body glyph stroke and solid fill.
     pub planet_glyph: &'static str,
+    /// Body glyph scale.
     pub planet_scale: f64,
+    /// Body glyph stroke width after scaling.
     pub planet_width: f64,
+    /// Font family of all text.
     pub font_family: &'static str,
+    /// Position labels, retrograde markers, ring numbers and the legend.
     pub label: &'static str,
+    /// Position label font size.
     pub label_size: f64,
+    /// Position label text length.
     pub label_length: f64,
+    /// House and axis labels.
     pub house_label: &'static str,
+    /// House and axis label font size.
     pub house_size: f64,
+    /// Superscript font size.
     pub index_size: f64,
+    /// House cusps inside the band.
     pub cusp: &'static str,
+    /// House cusps crossing the band.
     pub cusp_band: &'static str,
+    /// House cusp width.
     pub cusp_stroke_width: f64,
+    /// Ascendant–Descendant axis.
     pub axis_asc: &'static str,
+    /// MC–IC axis.
     pub axis_mc: &'static str,
+    /// Axis width.
     pub axis_stroke_width: f64,
+    /// MC marker radius.
     pub mc_radius: f64,
+    /// Ascendant arrow length.
     pub arrow_length: f64,
+    /// Ascendant arrow half height.
     pub arrow_half_height: f64,
+    /// Ascendant arrow tip offset beyond the axis.
     pub arrow_tip_offset: f64,
+    /// Aspect ring stroke.
     pub aspect_ring: &'static str,
+    /// Aspect ring width.
     pub aspect_ring_width: f64,
+    /// Aspect line width.
     pub chord_width: f64,
+    /// Square and opposition.
     pub aspect_hard: Chord,
+    /// Conjunction, sextile and trine.
     pub aspect_soft: Chord,
+    /// Semi-sextile and quincunx.
     pub aspect_minor: Chord,
+    /// Fill behind aspect glyphs and ring numbers.
     pub glyph_gap: &'static str,
+    /// Clear radius around aspect glyphs.
     pub gap_radius: f64,
+    /// Aspect endpoint radius.
     pub endpoint_radius: f64,
+    /// Conjunction dot radius.
     pub conjunction_radius: f64,
+    /// Aspect glyph scale.
     pub aspect_scale: f64,
+    /// Aspect glyph stroke width after scaling.
     pub aspect_glyph_width: f64,
+    /// SVG `stroke-dasharray` of the MC–IC axis, or a solid line.
     pub mc_dash: Option<&'static str>,
-    #[allow(dead_code)]
+    /// Error colour for interfaces built around the wheel.
     pub error: &'static str,
+    /// Whether a chart's own `accent` replaces the ring accent and pointer colour.
+    pub document_accents: bool,
+    /// Whether a single wheel keeps the frame of houses and axes without them, so it is drawn at one size.
+    pub house_frame: bool,
+    /// Ring accents from the outer ring inwards.
     pub layer_accents: [&'static str; 4],
 }
 
-pub(crate) fn resolve(name: Option<&str>) -> Result<&'static Style, String> {
-    let name = name.unwrap_or("neoregul");
+/// Names accepted by [`builtin`], as listed in diagnostics.
+pub const NAMES: &str = "neoregul, neoregul-light, neoregul-gold, classic, slate or ink";
+
+/// Looks up a built-in theme, ignoring ASCII case.
+pub fn builtin(name: &str) -> Option<&'static Theme> {
     match name.to_ascii_lowercase().as_str() {
-        "neoregul" => Ok(&NEOREGUL),
-        "iris" => Ok(&IRIS),
-        "eclipse" => Ok(&ECLIPSE),
-        "classic" => Ok(&CLASSIC),
-        "slate" => Ok(&SLATE),
-        "ink" => Ok(&INK),
-        _ => Err(format!(
-            "unknown theme '{name}'; expected neoregul, iris, eclipse, classic, slate or ink"
-        )),
+        "neoregul" => Some(&NEOREGUL),
+        "neoregul-light" => Some(&NEOREGUL_LIGHT),
+        "neoregul-gold" => Some(&NEOREGUL_GOLD),
+        "classic" => Some(&CLASSIC),
+        "slate" => Some(&SLATE),
+        "ink" => Some(&INK),
+        _ => None,
     }
 }
 
-pub(crate) const NEOREGUL: Style = Style {
+pub(crate) fn resolve(name: Option<&str>) -> Result<&'static Theme, String> {
+    let name = name.unwrap_or("neoregul");
+    builtin(name).ok_or_else(|| format!("unknown theme '{name}'; expected {NAMES}"))
+}
+
+// NEOREGUL and NEOREGUL_LIGHT colours: NeoRegul design tokens v1.1.0.
+// Update both palettes and this version together when the tokens change.
+
+/// Dark violet with gold glyphs and dividers. The default.
+pub const NEOREGUL: Theme = Theme {
+    canvas: Some("#1E192B"),
+    disc: "#23182D",
+    band: "#311550",
+    divider: "#F9AC4A",
+    scale: "#B3A5C5",
+    pointer: "#F9AC4A",
+    sign_glyph: "#FBD49A",
+    planet_glyph: "#F9C06E",
+    font_family: "Inter, 'Helvetica Neue', Arial, sans-serif",
+    label: "#F9C06E",
+    house_label: "#FFFFFF",
+    cusp: "#B3A5C5",
+    cusp_band: "#B3A5C5",
+    axis_asc: "#EF9A9A",
+    axis_mc: "#90CAF9",
+    aspect_ring: "#F9AC4A",
+    glyph_gap: "#23182D",
+    error: "#EF9A9A",
+    aspect_hard: Chord {
+        color: "#EF9A9A",
+        dash: None,
+    },
+    aspect_soft: Chord {
+        color: "#81C784",
+        dash: None,
+    },
+    aspect_minor: Chord {
+        color: "#B39AC2",
+        dash: None,
+    },
+    house_frame: true,
+    layer_accents: ["#FFCE64", "#BFACFF", "#69DCD9", "#FF9DB8"],
+    ..NEOREGUL_GOLD
+};
+
+/// Violet glyphs, a pale lilac band and gold dividers on white.
+pub const NEOREGUL_LIGHT: Theme = Theme {
+    canvas: Some("#FFFFFF"),
+    disc: "#FFFFFF",
+    band: "#F0E9F6",
+    divider: "#D98825",
+    scale: "#5F6672",
+    pointer: "#D98825",
+    sign_glyph: "#563477",
+    planet_glyph: "#563477",
+    font_family: "Inter, 'Helvetica Neue', Arial, sans-serif",
+    label: "#563477",
+    house_label: "#211F26",
+    cusp: "#5F6672",
+    cusp_band: "#5F6672",
+    axis_asc: "#C62828",
+    axis_mc: "#385D80",
+    aspect_ring: "#D98825",
+    glyph_gap: "#FFFFFF",
+    error: "#C62828",
+    aspect_hard: Chord {
+        color: "#C62828",
+        dash: None,
+    },
+    aspect_soft: Chord {
+        color: "#2E7D32",
+        dash: None,
+    },
+    aspect_minor: Chord {
+        color: "#825F96",
+        dash: None,
+    },
+    house_frame: true,
+    layer_accents: ["#482071", "#905300", "#006766", "#96395A"],
+    ..NEOREGUL_GOLD
+};
+
+/// Cream disc, violet band and gold dividers on a transparent canvas.
+pub const NEOREGUL_GOLD: Theme = Theme {
     canvas: None,
     sector_fills: None,
     disc: "#FFF8E1",
@@ -129,78 +286,13 @@ pub(crate) const NEOREGUL: Style = Style {
     aspect_glyph_width: 1.6,
     mc_dash: None,
     error: "#B51A26",
+    document_accents: true,
+    house_frame: false,
     layer_accents: ["#3B1F6B", "#905300", "#006766", "#96395A"],
 };
 
-const IRIS: Style = Style {
-    canvas: Some("#FFFFFF"),
-    disc: "#FFFCF6",
-    band: "#EDE5FA",
-    divider: "#986111",
-    scale: "#635477",
-    pointer: "#986111",
-    sign_glyph: "#492274",
-    planet_glyph: "#482071",
-    label: "#32273F",
-    house_label: "#32273F",
-    cusp: "#635477",
-    cusp_band: "#635477",
-    axis_asc: "#B82442",
-    axis_mc: "#215AA5",
-    aspect_ring: "#986111",
-    glyph_gap: "#FFFCF6",
-    error: "#AB1634",
-    aspect_hard: Chord {
-        color: "#BD293B",
-        dash: None,
-    },
-    aspect_soft: Chord {
-        color: "#167243",
-        dash: None,
-    },
-    aspect_minor: Chord {
-        color: "#7836A5",
-        dash: None,
-    },
-    layer_accents: ["#482071", "#905300", "#006766", "#96395A"],
-    ..NEOREGUL
-};
-
-const ECLIPSE: Style = Style {
-    canvas: Some("#160E28"),
-    disc: "#24163C",
-    band: "#392057",
-    divider: "#E6AF4B",
-    scale: "#C7B4E6",
-    pointer: "#E6AF4B",
-    sign_glyph: "#FFE19A",
-    planet_glyph: "#FFCE64",
-    label: "#FFF5DD",
-    house_label: "#FFF5DD",
-    cusp: "#C7B4E6",
-    cusp_band: "#C7B4E6",
-    axis_asc: "#FF8997",
-    axis_mc: "#87CAFF",
-    aspect_ring: "#E6AF4B",
-    glyph_gap: "#24163C",
-    error: "#FFA5A5",
-    aspect_hard: Chord {
-        color: "#FF9292",
-        dash: None,
-    },
-    aspect_soft: Chord {
-        color: "#83E5AC",
-        dash: None,
-    },
-    aspect_minor: Chord {
-        color: "#CCA3FF",
-        dash: None,
-    },
-    layer_accents: ["#FFCE64", "#BFACFF", "#69DCD9", "#FF9DB8"],
-    ..NEOREGUL
-};
-
-const CLASSIC: Style = Style {
+/// Four element colours on white.
+pub const CLASSIC: Theme = Theme {
     canvas: Some("#FFFFFF"),
     sector_fills: Some([
         "#FFD6CF", "#CDECD7", "#FFF1B9", "#CFDFFF", "#FFD6CF", "#CDECD7", "#FFF1B9", "#CFDFFF",
@@ -236,10 +328,11 @@ const CLASSIC: Style = Style {
     },
     layer_accents: ["#18488A", "#9D4008", "#00675A", "#713F95"],
     font_family: "Arial, sans-serif",
-    ..NEOREGUL
+    ..NEOREGUL_GOLD
 };
 
-const SLATE: Style = Style {
+/// Graphite.
+pub const SLATE: Theme = Theme {
     canvas: Some("#181B20"),
     disc: "#20252C",
     band: "#303944",
@@ -271,10 +364,11 @@ const SLATE: Style = Style {
     },
     layer_accents: ["#A1CFFF", "#FFBD74", "#77E0B9", "#E4ABFF"],
     font_family: "Arial, sans-serif",
-    ..NEOREGUL
+    ..NEOREGUL_GOLD
 };
 
-const INK: Style = Style {
+/// Black and white.
+pub const INK: Theme = Theme {
     canvas: Some("#FFFFFF"),
     disc: "#FFFFFF",
     band: "#FFFFFF",
@@ -312,5 +406,5 @@ const INK: Style = Style {
     aspect_ring_width: 1.0,
     chord_width: 1.5,
     mc_dash: Some("12 4"),
-    ..NEOREGUL
+    ..NEOREGUL_GOLD
 };

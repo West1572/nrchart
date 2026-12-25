@@ -9,5 +9,8 @@ homepage.workspace = true
 repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
+readme = "README.md"
+# Tests and examples need files from the repository root.
+include = ["/src", "/README.md","/LICENSE-MIT", "/LICENSE-APACHE"]
 
 [dependencies]

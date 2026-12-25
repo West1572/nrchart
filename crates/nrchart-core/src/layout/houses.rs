@@ -1,5 +1,5 @@
 use super::{Point, Segment, WheelLayout, CENTER};
-use crate::{geometry::spread, theme::Style, EffectiveDisplay, Wheel};
+use crate::{geometry::spread, theme::Theme, EffectiveDisplay, Wheel};
 const NAMES: [&str; 12] = [
     "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII",
 ];
@@ -41,6 +41,15 @@ pub(crate) struct Label {
 }
 
 impl HouseLayout {
+    /// Padding for a full set of houses and axes, whether or not they are drawn.
+    pub(super) fn frame(labels: bool) -> f64 {
+        if labels {
+            PADDING
+        } else {
+            WheelLayout::DEFAULT.band_outer + MARKER_OFFSET + 7.0 + 6.0 - CENTER
+        }
+    }
+
     pub(super) fn padding(&self) -> f64 {
         if !self.labels.is_empty() {
             PADDING
@@ -60,7 +69,7 @@ pub(super) fn layout(
     data: &Wheel,
     settings: &EffectiveDisplay,
     layout: &WheelLayout,
-    theme: &Style,
+    theme: &Theme,
     multi: bool,
 ) -> Option<HouseLayout> {
     let tick = layout.band_outer + if multi { 12. } else { TICK_EXTENSION };

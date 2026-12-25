@@ -1,7 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-84 -84 768 768" width="768" height="768">
-<circle cx="300" cy="300" r="292" fill="#3B1F6B"/>
-<circle cx="300" cy="300" r="254" fill="#FFF8E1"/>
-<g fill="none" stroke="#D4870A" stroke-width="1.3">
+<rect x="-84" y="-84" width="768" height="768" fill="#1E192B"/>
+<circle cx="300" cy="300" r="292" fill="#311550"/>
+<circle cx="300" cy="300" r="254" fill="#23182D"/>
+<g fill="none" stroke="#F9AC4A" stroke-width="1.3">
 <circle cx="300" cy="300" r="292" fill="none"/>
 <circle cx="300" cy="300" r="254" fill="none"/>
 <line x1="8" y1="299.69" x2="46" y2="299.73"/>
@@ -17,7 +18,7 @@
 <line x1="154.26" y1="46.97" x2="173.23" y2="79.9"/>
 <line x1="47.27" y1="153.74" x2="80.16" y2="172.77"/>
 </g>
-<g id="signs" fill="none" stroke="#F0B429" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+<g id="signs" fill="none" stroke="#FBD49A" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
 <path transform="translate(36.23 370.38) scale(0.3) translate(-50 -50)" d="M 50 86 C 50 63 47 15 28 15 C 13 15 9 31 16 43 M 50 86 C 50 63 53 15 72 15 C 87 15 91 31 84 43"/>
 <path transform="translate(106.76 492.84) scale(0.3) translate(-50 -50)" d="M 50 36 A 25 25 0 1 1 50 86 A 25 25 0 1 1 50 36 Z M 50 36 C 29 36 31 14 13 14 M 50 36 C 71 36 69 14 87 14"/>
 <path transform="translate(229.07 563.62) scale(0.3) translate(-50 -50)" d="M 15 14 Q 50 28 85 14 M 15 86 Q 50 72 85 86 M 34 20 L 34 80 M 66 20 L 66 80"/>
@@ -31,7 +32,7 @@
 <path transform="translate(107.16 106.76) scale(0.3) translate(-50 -50)" d="M 12 41 L 28 28 L 37 41 L 53 28 L 62 41 L 78 28 L 88 41 M 12 72 L 28 59 L 37 72 L 53 59 L 62 72 L 78 59 L 88 72"/>
 <path transform="translate(36.38 229.07) scale(0.3) translate(-50 -50)" d="M 18 14 Q 59 50 18 86 M 82 14 Q 41 50 82 86 M 15 50 L 85 50"/>
 </g>
-<g stroke="#2C2C2C" stroke-width="0.65">
+<g stroke="#B3A5C5" stroke-width="0.65">
 <line x1="46" y1="299.73" x2="60" y2="299.75"/>
 <line x1="46.03" y1="304.17" x2="52.03" y2="304.07"/>
 <line x1="46.15" y1="308.6" x2="52.14" y2="308.4"/>
@@ -394,45 +395,45 @@
 <line x1="46.04" y1="295.3" x2="52.04" y2="295.41"/>
 </g>
 <g id="houses" fill="none">
-<g stroke="#CE3038" stroke-width="2.8">
+<g stroke="#EF9A9A" stroke-width="2.8">
 <line x1="300" y1="300" x2="-24" y2="300"/>
-<path d="M -29 300 L -14 293 L -14 307 Z" stroke="none" fill="#CE3038"/>
+<path d="M -29 300 L -14 293 L -14 307 Z" stroke="none" fill="#EF9A9A"/>
 </g>
-<g stroke="#CE3038" stroke-width="2.8">
+<g stroke="#EF9A9A" stroke-width="2.8">
 <line x1="300" y1="300" x2="614" y2="300"/>
 </g>
-<g stroke="#206BC4" stroke-width="2.8">
+<g stroke="#90CAF9" stroke-width="2.8">
 <line x1="300" y1="300" x2="459.49" y2="24.42"/>
 <circle cx="462.29" cy="19.58" r="5.6"/>
 </g>
-<g stroke="#206BC4" stroke-width="2.8">
+<g stroke="#90CAF9" stroke-width="2.8">
 <line x1="300" y1="300" x2="142.72" y2="571.77"/>
 </g>
-<g stroke="#2C2C2C" stroke-width="0.7">
+<g stroke="#B3A5C5" stroke-width="0.7">
 <line x1="120" y1="300" x2="-14" y2="300"/>
 </g>
-<g stroke="#2C2C2C" stroke-width="0.7">
+<g stroke="#B3A5C5" stroke-width="0.7">
 <line x1="144.02" y1="389.84" x2="27.9" y2="456.72"/>
 </g>
-<g stroke="#2C2C2C" stroke-width="0.7">
+<g stroke="#B3A5C5" stroke-width="0.7">
 <line x1="299.81" y1="480" x2="299.67" y2="614"/>
 </g>
-<g stroke="#2C2C2C" stroke-width="0.7">
+<g stroke="#B3A5C5" stroke-width="0.7">
 <line x1="389.84" y1="455.98" x2="456.72" y2="572.1"/>
 </g>
-<g stroke="#2C2C2C" stroke-width="0.7">
+<g stroke="#B3A5C5" stroke-width="0.7">
 <line x1="480" y1="300" x2="614" y2="300"/>
 </g>
-<g stroke="#2C2C2C" stroke-width="0.7">
+<g stroke="#B3A5C5" stroke-width="0.7">
 <line x1="455.98" y1="210.16" x2="572.1" y2="143.28"/>
 </g>
-<g stroke="#2C2C2C" stroke-width="0.7">
+<g stroke="#B3A5C5" stroke-width="0.7">
 <line x1="300.19" y1="120" x2="300.33" y2="-14"/>
 </g>
-<g stroke="#2C2C2C" stroke-width="0.7">
+<g stroke="#B3A5C5" stroke-width="0.7">
 <line x1="210.16" y1="144.02" x2="143.28" y2="27.9"/>
 </g>
-<g fill="#2C2C2C" font-family="Montserrat, 'Open Sans', sans-serif" font-size="13" text-anchor="middle">
+<g fill="#FFFFFF" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="13" text-anchor="middle">
 <text x="-55.13" y="280.17">Asc<tspan font-size="9" baseline-shift="5">0</tspan></text>
 <text x="655.13" y="329.83">Dsc<tspan font-size="9" baseline-shift="5">0</tspan></text>
 <text x="478.32" y="-3.12">MC<tspan font-size="9" baseline-shift="5">0</tspan></text>
@@ -447,5 +448,5 @@
 <text x="122.32" y="-3.49">XII<tspan font-size="9" baseline-shift="5">0</tspan></text>
 </g>
 </g>
-<circle cx="300" cy="300" r="180" fill="none" stroke="#D4870A" stroke-width="0.8"/>
+<circle cx="300" cy="300" r="180" fill="none" stroke="#F9AC4A" stroke-width="0.8"/>
 </svg>
