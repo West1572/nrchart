@@ -6,15 +6,15 @@
 
 ## Status and roadmap
 
-Download the [v0.6.0 release](https://github.com/West1572/nrchart/releases/tag/v0.6.0) for the CLI and WebAssembly package. Rust applications can now build charts directly with `ChartBuilder`. The chart language remains at v0.5.
+Download the [v0.7.0 release](https://github.com/West1572/nrchart/releases/tag/v0.7.0) for the CLI and WebAssembly package. The default theme is now dark, with a matching light theme, and Rust applications can draw with their own `Theme`. The chart language remains at v0.5.
 
 ## Gallery
 
 Compare the same [chart with houses](examples/houses.nrchart) in all six themes.
 
-| NeoRegul (default) | Iris | Eclipse |
+| NeoRegul (default) | NeoRegul Light | NeoRegul Gold |
 |:---:|:---:|:---:|
-| ![NeoRegul](assets/houses.svg) | ![Iris](assets/houses-iris.svg) | ![Eclipse](assets/houses-eclipse.svg) |
+| ![NeoRegul](assets/houses.svg) | ![NeoRegul Light](assets/houses-neoregul-light.svg) | ![NeoRegul Gold](assets/houses-neoregul-gold.svg) |
 | **Classic** | **Slate** | **Ink** |
 | ![Classic](assets/houses-classic.svg) | ![Slate](assets/houses-slate.svg) | ![Ink](assets/houses-ink.svg) |
 
@@ -26,7 +26,7 @@ Compare the same [chart with houses](examples/houses.nrchart) in all six themes.
 for name in example positions houses minor-aspects synastry; do
   cargo run -p nrchart-cli -- render examples/$name.nrchart -o assets/$name.svg
 done
-for theme in iris eclipse classic slate ink; do
+for theme in neoregul-light neoregul-gold classic slate ink; do
   cargo run -p nrchart-cli -- render examples/houses.nrchart --theme $theme -o assets/houses-$theme.svg
 done
 -->
@@ -261,15 +261,17 @@ A conjunction appears as a dot halfway along the shorter arc. Every other aspect
 
 ### Themes
 
-Set `theme <name>` in a `settings` block before the chart. Choose `neoregul` (default, transparent margins), `iris` (light lilac), `eclipse` (dark plum), `classic` (four element colours), `slate` (graphite) or `ink` (black and white).
+Set `theme <name>` in a `settings` block before the chart. Choose `neoregul` (default, dark violet), `neoregul-light` (white), `neoregul-gold` (cream disc, transparent margins), `classic` (four element colours), `slate` (graphite) or `ink` (black and white).
 
 ```nrchart
 settings
-  theme iris
+  theme neoregul-light
 end
 chart
   Sun 23:15 Leo
 ```
+
+In `neoregul` and `neoregul-light` a single wheel keeps the same frame with and without houses, so charts shown side by side match in size. `labels off` gives a tighter frame.
 
 Override the document with `nrchart render chart.nrchart --theme ink` or `render(source, { theme: 'ink' })`. The document must still contain a valid theme if it specifies one. Unknown overrides give a plain error without a source location.
 
@@ -330,6 +332,23 @@ let svg = render_chart(&chart).unwrap();
 ```
 
 Choose an `Origin` for each declaration to locate errors in your own input. `build()` returns all validation errors together. Each error identifies the affected part of the declaration and has a structured kind. For exact positions use `Longitude::decimal` or `Longitude::in_sign`. Borrow or clone a longitude when reading it from a placement by index.
+
+`render_chart` uses the theme named in the chart settings. Pass a `Theme` to `render_chart_with_theme` to use another one, either a built-in constant from the `theme` module, a theme found by name with `theme::builtin`, or your own.
+
+```rust
+use nrchart_core::{parse, render_chart_with_theme, theme::{self, Theme}};
+
+const MINE: Theme = Theme { disc: "#FFFCF6", glyph_gap: "#FFFCF6", ..theme::NEOREGUL_LIGHT };
+
+let chart = parse("chart\n  Sun 23:15 Leo").unwrap();
+let slate = theme::builtin("slate").unwrap();
+let built_in = render_chart_with_theme(&chart, slate).unwrap();
+let custom = render_chart_with_theme(&chart, &MINE).unwrap();
+```
+
+The given theme replaces the document theme. Start from a built-in constant with `..` so that new fields keep their defaults. Set `document_accents: false` to ignore `accent` lines, or `house_frame: true` to keep one frame size with and without houses. Colours are written to the SVG as given, so `var(--name)` works in inline SVG. They are not escaped: never pass untrusted text.
+
+The public API is `parse`, the `render*` functions, the `builder` and `theme` modules, the chart model types and `Diagnostic`. Items marked `#[doc(hidden)]`, such as `geometry`, are not part of it. Before 1.0, minor versions may contain incompatible changes, marked **Breaking** in the [changelog](CHANGELOG.md).
 
 ## JavaScript API
 

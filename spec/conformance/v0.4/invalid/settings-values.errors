@@ -1,5 +1,5 @@
 2:1: unknown setting 'color'
-3:7: unknown theme 'pink'; expected neoregul, iris, eclipse, classic, slate or ink
+3:7: unknown theme 'pink'; expected neoregul, neoregul-light, neoregul-gold, classic, slate or ink
 4:8: canvas must be a positive integer
 5:8: expected 'on' or 'off'
 6:14: expected 'orient aries' or 'orient asc [ID]'

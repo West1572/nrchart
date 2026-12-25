@@ -2,7 +2,7 @@ use std::fmt::{self, Write};
 
 use crate::glyphs::{body_fill, body_glyph, sign_glyph, ASPECT_PATHS};
 use crate::layout::{layout, AspectLayout, Layout, Ring};
-use crate::theme::{self, Style};
+use crate::theme::{self, Theme};
 use crate::{parse, validation, AspectKind, Chart, Diagnostic};
 
 mod houses;
@@ -44,6 +44,15 @@ pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
     }
     let style = theme::resolve(chart.settings.theme.as_deref())
         .map_err(|message| vec![Diagnostic::new(0, 0, message)])?;
+    render_chart_with_theme(chart, style)
+}
+
+/// Renders a chart like [`render_chart`] with the given theme. The document
+/// theme in `chart.settings.theme` is ignored.
+pub fn render_chart_with_theme(chart: &Chart, style: &Theme) -> Result<String, Vec<Diagnostic>> {
+    if !validation::wheel_count(chart.wheels.len()) {
+        return Err(vec![Diagnostic::new(0, 0, "expected one to four wheels")]);
+    }
     let model_error = |message| vec![Diagnostic::new(0, 0, message)];
     let mut current = chart.clone();
     if let Some(crate::Orientation::Asc(i)) = current.settings.orient {
@@ -90,7 +99,7 @@ pub fn render_chart(chart: &Chart) -> Result<String, Vec<Diagnostic>> {
     render_styled(&current, style)
 }
 
-fn render_styled(chart: &Chart, theme: &Style) -> Result<String, Vec<Diagnostic>> {
+fn render_styled(chart: &Chart, theme: &Theme) -> Result<String, Vec<Diagnostic>> {
     for wheel in &chart.wheels {
         if let Some(accent) = &wheel.accent {
             if !validation::accent(accent) {
@@ -132,7 +141,7 @@ fn write_text(svg: &mut String, title: &str) {
     }
 }
 
-fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Style) -> fmt::Result {
+fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Theme) -> fmt::Result {
     let ((x, y), (w, h)) = layout.view_box;
     let (left, top, width, height) = (Number(x), Number(y), Number(w), Number(h));
     let (cw, ch) = match &chart.settings.canvas {
@@ -237,7 +246,7 @@ fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Style) 
     writeln!(svg, "</svg>")
 }
 
-fn write_annotations(svg: &mut String, layout: &Layout, theme: &Style) -> fmt::Result {
+fn write_annotations(svg: &mut String, layout: &Layout, theme: &Theme) -> fmt::Result {
     writeln!(
         svg,
         r#"<g fill="{}" font-family="{}" font-size="12" text-anchor="middle">"#,
@@ -291,7 +300,7 @@ fn write_aspects(
     items: &[AspectLayout],
     mask_gaps: bool,
     mask_size: f64,
-    theme: &Style,
+    theme: &Theme,
 ) -> fmt::Result {
     let style = |kind| match kind {
         AspectKind::SemiSextile | AspectKind::Quincunx => theme.aspect_minor,
@@ -406,7 +415,7 @@ fn dot(svg: &mut String, (x, y): (f64, f64), radius: f64, color: &str) -> fmt::R
     )
 }
 
-fn write_wheel(svg: &mut String, chart: &Layout, theme: &Style) -> fmt::Result {
+fn write_wheel(svg: &mut String, chart: &Layout, theme: &Theme) -> fmt::Result {
     let layout = &chart.wheel;
     let center = chart.center;
     dot(svg, center, layout.band_outer, theme.band)?;
@@ -476,7 +485,7 @@ fn write_wheel(svg: &mut String, chart: &Layout, theme: &Style) -> fmt::Result {
     writeln!(svg, "</g>")
 }
 
-fn write_planets(svg: &mut String, ring: &Ring, theme: &Style, suffix: &str) -> fmt::Result {
+fn write_planets(svg: &mut String, ring: &Ring, theme: &Theme, suffix: &str) -> fmt::Result {
     writeln!(
         svg,
         r#"<g stroke="{}" stroke-width="{}">"#,
@@ -625,8 +634,10 @@ mod tests {
         let mut options = RenderOptions::default();
         assert_eq!(options.theme, None);
         assert_eq!(render_with_options(EXAMPLE, &options).unwrap(), expected);
-        options.theme = Some("neoregul".into());
-        assert_eq!(render_with_options(EXAMPLE, &options).unwrap(), expected);
+        for name in ["neoregul", "NeoRegul"] {
+            options.theme = Some(name.into());
+            assert_eq!(render_with_options(EXAMPLE, &options).unwrap(), expected);
+        }
     }
 
     #[test]
@@ -634,11 +645,11 @@ mod tests {
         let options = RenderOptions {
             theme: Some("ink".into()),
         };
-        let iris = "settings\ntheme iris\nend\nchart";
-        assert!(render(iris).unwrap().contains("#FFFCF6"));
-        assert_eq!(render(iris), render_chart(&parse(iris).unwrap()));
+        let light = "settings\ntheme neoregul-light\nend\nchart";
+        assert!(render(light).unwrap().contains("#F0E9F6"));
+        assert_eq!(render(light), render_chart(&parse(light).unwrap()));
         assert_eq!(
-            render_with_options(iris, &options),
+            render_with_options(light, &options),
             render("settings\ntheme ink\nend\nchart")
         );
         let error = render_with_options("settings\ntheme pink\nend\nchart", &options).unwrap_err();
@@ -655,7 +666,7 @@ mod tests {
             vec![Diagnostic::new(
                 0,
                 0,
-                "unknown theme 'missing'; expected neoregul, iris, eclipse, classic, slate or ink"
+                "unknown theme 'missing'; expected neoregul, neoregul-light, neoregul-gold, classic, slate or ink"
             )]
         );
     }
@@ -738,7 +749,7 @@ mod tests {
         let svg = render(EXAMPLE).unwrap();
         assert_well_formed(&svg);
         assert!(svg.starts_with(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">"#
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-84 -84 768 768" width="768" height="768">"#
         ));
         assert_eq!(svg, render(EXAMPLE).unwrap());
         assert_eq!(svg, render_chart(&parse(EXAMPLE).unwrap()).unwrap());
@@ -763,12 +774,12 @@ mod tests {
     #[test]
     fn aspect_lines_use_exact_positions_even_when_glyphs_spread() {
         for (kind, color, angle, x, y) in [
-            ("SSX", "#8E44AD", 30, 144.12, 390.0),
-            ("QNX", "#8E44AD", 150, 455.88, 390.0),
-            ("SQR", "#D62828", 90, 300.0, 480.0),
-            ("OPP", "#D62828", 180, 480.0, 300.0),
-            ("SXT", "#2E9E44", 60, 210.0, 455.88),
-            ("TRI", "#2E9E44", 120, 390.0, 455.88),
+            ("SSX", "#B39AC2", 30, 144.12, 390.0),
+            ("QNX", "#B39AC2", 150, 455.88, 390.0),
+            ("SQR", "#EF9A9A", 90, 300.0, 480.0),
+            ("OPP", "#EF9A9A", 180, 480.0, 300.0),
+            ("SXT", "#81C784", 60, 210.0, 455.88),
+            ("TRI", "#81C784", 120, 390.0, 455.88),
         ] {
             let svg = render(&format!(
                 "chart\nSUN 0\nMER 1\nLUN {angle}\nVEN {}\naspects A\nSUN -{kind}- LUN\nend",
@@ -815,7 +826,7 @@ mod tests {
             assert_eq!(
                 aspect_elements(&svg),
                 format!(
-                    r##"<circle cx="{x}" cy="{y}" r="3.5" fill="#2E9E44"/>
+                    r##"<circle cx="{x}" cy="{y}" r="3.5" fill="#81C784"/>
 "##
                 )
             );
@@ -828,7 +839,7 @@ mod tests {
             render("chart\nSUN 0\nMER 60\nLUN 180\naspects A\nSUN -SXT- MER\nSUN -OPP- LUN\nend")
                 .unwrap();
         let elements = aspect_elements(&svg);
-        assert!(elements.find("#2E9E44").unwrap() < elements.find("#D62828").unwrap());
+        assert!(elements.find("#81C784").unwrap() < elements.find("#EF9A9A").unwrap());
         assert!(svg.find(r#"r="180" fill="none""#).unwrap() < svg.find(elements).unwrap());
     }
 

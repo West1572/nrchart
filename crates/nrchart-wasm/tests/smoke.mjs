@@ -16,7 +16,7 @@ assert.ok(svg.includes('<title>Example</title>'));
 // Twelve signs, ten planets, ten pointers and five aspects.
 assert.equal((svg.match(/<path\b/g) ?? []).length, 37);
 
-const themed = 'settings\ntheme iris\nend\nchart';
+const themed = 'settings\ntheme neoregul-light\nend\nchart';
 assert.equal(render(source, { theme: 'neoregul' }), svg);
 for (const options of [undefined, null, {}, { theme: undefined }]) {
     assert.equal(render(themed, options), render(themed));
@@ -27,15 +27,15 @@ assert.throws(() => render(source, { theme: 42 }), (error) => {
     assert.equal('diagnostics' in error, false);
     return true;
 });
-assert.ok(render(themed).includes('#FFFCF6'));
+assert.ok(render(themed).includes('#F0E9F6'));
 assert.ok(render(themed, { theme: 'slate' }).includes('#20252C'));
-const message = "unknown theme 'pink'; expected neoregul, iris, eclipse, classic, slate or ink";
+const message = "unknown theme 'pink'; expected neoregul, neoregul-light, neoregul-gold, classic, slate or ink";
 assert.throws(() => render(source, { theme: 'pink' }), (error) => {
     assert.equal(error.message, message);
     assert.equal(error.diagnostics, undefined);
     return true;
 });
-assert.throws(() => render(themed.replace('iris', 'pink'), { theme: 'ink' }), (error) => {
+assert.throws(() => render(themed.replace('neoregul-light', 'pink'), { theme: 'ink' }), (error) => {
     assert.deepEqual(error.diagnostics, [{ line: 2, column: 7, message }]);
     return true;
 });
@@ -57,9 +57,9 @@ assert.equal(version(), expectedVersion);
 
 const demo = readFileSync(new URL('../demo/index.html', import.meta.url), 'utf8');
 for (const [theme, error, canvas] of [
-    ['neoregul', '#B51A26', '#FFFFFF'],
-    ['iris', '#AB1634', '#FFFFFF'],
-    ['eclipse', '#FFA5A5', '#160E28'],
+    ['neoregul', '#EF9A9A', '#1E192B'],
+    ['neoregul-light', '#C62828', '#FFFFFF'],
+    ['neoregul-gold', '#B51A26', '#FFFFFF'],
     ['classic', '#AA1626', '#FFFFFF'],
     ['slate', '#FF9D9D', '#181B20'],
     ['ink', '#000000', '#FFFFFF'],

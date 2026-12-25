@@ -96,7 +96,7 @@ fn settings_errors() {
     for (s, l, c, m) in [
         (" color red", 2, 2, "unknown setting 'color'"),
         (
-            "theme ink\n theme iris",
+            "theme ink\n theme neoregul-light",
             3,
             2,
             "duplicate setting 'theme' (first defined on line 2)",
@@ -105,7 +105,7 @@ fn settings_errors() {
             "theme pink",
             2,
             7,
-            "unknown theme 'pink'; expected neoregul, iris, eclipse, classic, slate or ink",
+            "unknown theme 'pink'; expected neoregul, neoregul-light, neoregul-gold, classic, slate or ink",
         ),
         ("canvas 0", 2, 8, "canvas must be a positive integer"),
         ("canvas 1.5", 2, 8, "canvas must be a positive integer"),
@@ -236,11 +236,11 @@ fn houses_and_angles() {
 
 #[test]
 fn document_metadata() {
-    let s="settings\ntitle \"\"\ntheme Iris\ncanvas 900\norient asc x_2\nhouses off\nangles off\nasc-dsc on\nmc-ic off\nlabels on\nend\nchart \"Anna\" as X_2\nhouse-system \"A %% & B\"\nnode true\nlilith osculating\nLilith 3 R\nASC 4 Leo\nend\naspects x_2\nmode auto\nend";
+    let s="settings\ntitle \"\"\ntheme NeoRegul-Light\ncanvas 900\norient asc x_2\nhouses off\nangles off\nasc-dsc on\nmc-ic off\nlabels on\nend\nchart \"Anna\" as X_2\nhouse-system \"A %% & B\"\nnode true\nlilith osculating\nLilith 3 R\nASC 4 Leo\nend\naspects x_2\nmode auto\nend";
     let c = parse(s).unwrap();
     assert_eq!(c.settings.orient, Some(Orientation::Asc(0)));
     assert_eq!(c.settings.asc_dsc, Some(true));
-    assert_eq!(c.settings.theme.as_deref(), Some("iris"));
+    assert_eq!(c.settings.theme.as_deref(), Some("neoregul-light"));
     assert_eq!(c.wheels[0].title.as_deref(), Some("Anna"));
     assert_eq!(c.wheels[0].placements[0].body, Body::Lilith);
     assert_eq!(c.layers[0].mode, Some(Mode::Auto));

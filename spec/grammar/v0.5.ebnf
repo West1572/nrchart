@@ -3,7 +3,7 @@ document = [ settings ] ( short | chart [ chart [ chart [ chart ] ] ] ) { aspect
 settings = "settings" { global } "end" ;
 global   = "title" text | "theme" themeName | "canvas" integer
          | "orient" ( "aries" | "asc" [ id ] ) | display | filter ;
-themeName = "neoregul" | "iris" | "eclipse" | "classic" | "slate" | "ink" ;
+themeName = "neoregul" | "neoregul-light" | "neoregul-gold" | "classic" | "slate" | "ink" ;
 display  = ( "houses" | "angles" | "asc-dsc" | "mc-ic" | "labels" ) ( "on" | "off" ) ;
 short    = "chart" [ text ] { item } ;
 chart    = "chart" [ text ] "as" id { item } "end" ;
