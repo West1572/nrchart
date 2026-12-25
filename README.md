@@ -35,6 +35,8 @@ done
 
 Download a CLI archive for your platform from [GitHub Releases](https://github.com/West1572/nrchart/releases), unpack it and put `nrchart` (`nrchart.exe` on Windows) on your PATH. From the unpacked directory, run `nrchart check examples/example.nrchart`, then `nrchart render examples/example.nrchart -o chart.svg`. Open **chart.svg** in your browser.
 
+With Rust installed, `cargo install nrchart-cli` builds and installs the same `nrchart` command. To draw charts from a Rust application, run `cargo add nrchart-core` and see the [Rust API](#rust-api-and-architecture).
+
 For a browser app, unpack the wasm release ZIP and serve its browser files (`pkg/`) over HTTP alongside your [JavaScript module](#javascript-api). To try the [local demo](crates/nrchart-wasm/demo/index.html) from a checkout, run `wasm-pack build crates/nrchart-wasm --release --target web --out-dir pkg` at the repository root, then `python3 -m http.server --directory crates/nrchart-wasm`. Open <http://localhost:8000/demo/>.
 
 ## Language guide for v0.5
@@ -236,9 +238,9 @@ Declare manual aspects inside an `aspects A` block closed by `end`. Put spaces a
 |---|---|---:|---:|---|
 | Conjunction | CNJ | 0° | ±10° | Green dot |
 | Sextile | SXT | 60° | ±10° | Green |
-| Square | SQR | 90° | ±10° | Red |
+| Square | SQR | 90° | ±10° | Light red |
 | Trine | TRI | 120° | ±10° | Green |
-| Opposition | OPP | 180° | ±10° | Red |
+| Opposition | OPP | 180° | ±10° | Light red |
 | Semi-sextile | SSX | 30° | ±3° | Violet |
 | Quincunx (inconjunct) | QNX | 150° | ±3° | Violet |
 
@@ -319,7 +321,7 @@ Use `-` as INPUT for stdin. Exit code **0** means success, **1** means chart err
 
 ## Rust API and architecture
 
-Use `ChartBuilder` to construct a chart directly. The DSL adapter behind `parse` reads tokens and calls the same public builder. The builder validates declarations, derives opposite cusps and missing axes, and resolves aspect layers. `render_chart` takes the resulting `Chart` through layout and SVG generation.
+Use `ChartBuilder` to construct a chart directly. The DSL adapter behind `parse` reads tokens and calls the same public builder. The builder validates declarations, derives opposite cusps and missing axes, and resolves aspect layers. `render_chart` takes the resulting `Chart` through layout and SVG generation. See the [API reference](https://docs.rs/nrchart-core) for all types and functions.
 
 ```rust
 use nrchart_core::{builder::Origin, render_chart, Body, ChartBuilder, Longitude};

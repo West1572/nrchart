@@ -9,8 +9,8 @@ homepage.workspace = true
 repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
-readme = "../../README.md"
-include = ["/src", "/LICENSE-MIT", "/LICENSE-APACHE"]
+readme = "README.md"
+include = ["/src", "/README.md","/LICENSE-MIT", "/LICENSE-APACHE"]
 
 [[bin]]
 name = "nrchart"

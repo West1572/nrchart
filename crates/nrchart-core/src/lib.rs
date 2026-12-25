@@ -38,3 +38,8 @@ pub use render::{
     render, render_chart, render_chart_with_theme, render_with_options, RenderOptions,
 };
 pub use theme::Theme;
+
+// Compile the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
