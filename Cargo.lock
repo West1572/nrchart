@@ -26,22 +26,22 @@ dependencies = [
 
 [[package]]
 name = "nrchart-cli"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "nrchart-core",
 ]
 
 [[package]]
 name = "nrchart-core"
-version = "0.7.0"
+version = "0.7.1"
 
 [[package]]
 name = "nrchart-py"
-version = "0.7.0"
+version = "0.7.1"
 
 [[package]]
 name = "nrchart-wasm"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "js-sys",
  "nrchart-core",

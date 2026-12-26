@@ -2,7 +2,7 @@
 
 The library behind [NRChart](https://github.com/West1572/nrchart), Astrology as Code. It turns a chart written in plain text, or built in Rust, into a standalone SVG. You supply the positions: NRChart draws them and never calculates ephemerides or houses. No dependencies, files, network or clock.
 
-![Natal chart in the default theme](https://raw.githubusercontent.com/West1572/nrchart/v0.7.0/assets/houses.svg)
+![Natal chart in the default theme](https://raw.githubusercontent.com/West1572/nrchart/v0.7.1/assets/houses.svg)
 
 ```sh
 cargo add nrchart-core
@@ -24,7 +24,7 @@ let svg = nrchart_core::render(source).unwrap();
 assert!(svg.starts_with("<svg"));
 ```
 
-Errors are a list of `Diagnostic` values with line, column and message. See the [language specification](https://github.com/West1572/nrchart/blob/v0.7.0/spec/v0.5.md), or use `ChartBuilder` to build a chart without text.
+Errors are a list of `Diagnostic` values with line, column and message. See the [language specification](https://github.com/West1572/nrchart/blob/v0.7.1/spec/v0.5.md), or use `ChartBuilder` to build a chart without text.
 
 ## Themes
 
@@ -42,6 +42,6 @@ assert!(svg.contains("#FFFCF6"));
 
 ## License and trademarks
 
-Licensed under either [MIT](https://github.com/West1572/nrchart/blob/v0.7.0/LICENSE-MIT) or [Apache-2.0](https://github.com/West1572/nrchart/blob/v0.7.0/LICENSE-APACHE), at your option.
+Licensed under either [MIT](https://github.com/West1572/nrchart/blob/v0.7.1/LICENSE-MIT) or [Apache-2.0](https://github.com/West1572/nrchart/blob/v0.7.1/LICENSE-APACHE), at your option.
 
 "NeoRegul" and the NeoRegul logo (lion and sun) are trademarks of their owner. They are not covered by the MIT or Apache-2.0 licence and may not be used, copied or modified without written permission.

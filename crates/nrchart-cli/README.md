@@ -2,7 +2,7 @@
 
 The command-line tool of [NRChart](https://github.com/West1572/nrchart), Astrology as Code. Write a chart in plain text and render it as a standalone SVG. You supply the positions: NRChart draws them and never calculates ephemerides or houses.
 
-![Natal chart in the default theme](https://raw.githubusercontent.com/West1572/nrchart/v0.7.0/assets/houses.svg)
+![Natal chart in the default theme](https://raw.githubusercontent.com/West1572/nrchart/v0.7.1/assets/houses.svg)
 
 ## Install
 
@@ -36,10 +36,10 @@ nrchart render chart.nrchart --theme neoregul-light -o light.svg
 
 `--theme` overrides the theme in the document. Choose `neoregul` (dark, default), `neoregul-light`, `neoregul-gold`, `classic`, `slate` or `ink`.
 
-Read the [language guide](https://github.com/West1572/nrchart/blob/v0.7.0/README.md#language-guide-for-v05) or the [specification](https://github.com/West1572/nrchart/blob/v0.7.0/spec/v0.5.md). To draw charts from Rust, use [nrchart-core](https://crates.io/crates/nrchart-core).
+Read the [language guide](https://github.com/West1572/nrchart/blob/v0.7.1/README.md#language-guide-for-v05) or the [specification](https://github.com/West1572/nrchart/blob/v0.7.1/spec/v0.5.md). To draw charts from Rust, use [nrchart-core](https://crates.io/crates/nrchart-core).
 
 ## License and trademarks
 
-Licensed under either [MIT](https://github.com/West1572/nrchart/blob/v0.7.0/LICENSE-MIT) or [Apache-2.0](https://github.com/West1572/nrchart/blob/v0.7.0/LICENSE-APACHE), at your option.
+Licensed under either [MIT](https://github.com/West1572/nrchart/blob/v0.7.1/LICENSE-MIT) or [Apache-2.0](https://github.com/West1572/nrchart/blob/v0.7.1/LICENSE-APACHE), at your option.
 
 "NeoRegul" and the NeoRegul logo (lion and sun) are trademarks of their owner. They are not covered by the MIT or Apache-2.0 licence and may not be used, copied or modified without written permission.

@@ -746,8 +746,8 @@ mod tests {
     }
 
     #[test]
-    fn only_exact_axis_matches_replace_cusps_on_both_sides() {
-        for (asc, count) in [("0 Gem", 12), ("60.0000000000000000001", 14)] {
+    fn only_coinciding_axes_replace_cusps_on_both_sides() {
+        for (asc, count) in [("0 Gem", 12), ("60.00000001", 14)] {
             let chart = parse(&format!("{GRID}ASC {asc}")).unwrap();
             let houses = layout(&chart, &NEOREGUL_GOLD)
                 .rings
@@ -766,6 +766,91 @@ mod tests {
                 assert!(houses.labels.iter().any(|label| label.name == name));
             }
         }
+    }
+
+    fn house_names(chart: &Chart) -> Vec<Vec<&'static str>> {
+        layout(chart, &NEOREGUL_GOLD)
+            .rings
+            .iter()
+            .map(|ring| {
+                let houses = ring.houses.as_ref().unwrap();
+                assert_eq!(houses.lines.len(), houses.labels.len());
+                houses.labels.iter().map(|label| label.name).collect()
+            })
+            .collect()
+    }
+
+    const AXES_REPLACE_CUSPS: [&str; 12] = [
+        "Asc", "Dsc", "MC", "IC", "II", "III", "V", "VI", "VIII", "IX", "XI", "XII",
+    ];
+
+    #[test]
+    fn axes_replace_cusps_despite_f64_error() {
+        // The supplied H4 and the axes differ in the last digits.
+        let body = "H1 157.86700438154753\nH2 180\nH3 208\nH4 238.8971640357475\nH5 272\nH6 306\nASC 157.86700438154756\nMC 58.89716403574746\n";
+        let single = parse(&format!("chart\n{body}")).unwrap();
+        assert_eq!(house_names(&single), [AXES_REPLACE_CUSPS]);
+        let double = parse(&format!("chart as A\n{body}end\nchart as B\n{body}end")).unwrap();
+        assert_eq!(house_names(&double), [AXES_REPLACE_CUSPS; 2]);
+    }
+
+    #[test]
+    fn axes_replace_cusps_across_the_zodiac_seam() {
+        let below = 360.0_f64.next_down();
+        for (asc, h1) in [(below, 0.0), (0.0, below), (4.3e-14, below)] {
+            let mut chart = parse(&format!(
+                "chart\nH1 {h1}\nH2 30\nH3 60\nH4 90\nH5 120\nH6 150"
+            ))
+            .unwrap();
+            chart.wheels[0]
+                .asc
+                .as_mut()
+                .unwrap()
+                .set_longitude(crate::Longitude::from_degrees(asc).unwrap());
+            assert_eq!(house_names(&chart), [AXES_REPLACE_CUSPS]);
+        }
+    }
+
+    #[test]
+    fn axis_tolerance_is_a_billionth_of_a_degree() {
+        for (asc, replaced) in [
+            ("30.000000001", true),
+            ("29.999999999", true),
+            ("30.0000000010001", false),
+            ("29.9999999989999", false),
+        ] {
+            let chart = parse(&format!("{GRID}ASC {asc}")).unwrap();
+            let names = &house_names(&chart)[0];
+            for name in ["I", "VII"] {
+                assert_eq!(!names.contains(&name), replaced, "{asc}");
+            }
+        }
+    }
+
+    #[test]
+    fn axis_replaces_only_the_nearest_cusp() {
+        let grid = GRID.replace("H2 60", "H2 30.0000000001");
+        for (asc, kept, replaced) in [
+            ("30", ["II", "VIII"], ["I", "VII"]),
+            ("30.00000000009", ["I", "VII"], ["II", "VIII"]),
+        ] {
+            let chart = parse(&format!("{grid}ASC {asc}")).unwrap();
+            let names = &house_names(&chart)[0];
+            assert!(kept.iter().all(|name| names.contains(name)));
+            assert!(!replaced.iter().any(|name| names.contains(name)));
+        }
+    }
+
+    #[test]
+    fn equal_houses_keep_the_separate_midheaven() {
+        let chart = parse(&format!("{GRID}ASC 30\nMC 295")).unwrap();
+        assert_eq!(
+            house_names(&chart),
+            [[
+                "Asc", "Dsc", "MC", "IC", "II", "III", "IV", "V", "VI", "VIII", "IX", "X", "XI",
+                "XII"
+            ]]
+        );
     }
 
     #[test]

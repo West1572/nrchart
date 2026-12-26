@@ -6,7 +6,7 @@
 
 ## Status and roadmap
 
-Download the [v0.7.0 release](https://github.com/West1572/nrchart/releases/tag/v0.7.0) for the CLI and WebAssembly package. The default theme is now dark, with a matching light theme, and Rust applications can draw with their own `Theme`. The chart language remains at v0.5.
+Download the [v0.7.1 release](https://github.com/West1572/nrchart/releases/tag/v0.7.1) for the CLI and WebAssembly package. The default theme is now dark, with a matching light theme, and Rust applications can draw with their own `Theme`. The chart language remains at v0.5.
 
 ## Gallery
 
