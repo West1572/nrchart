@@ -95,6 +95,12 @@ impl Angle {
         Self::degrees(360).difference(&direct).min(direct)
     }
 
+    /// Whether a separation is within f64 calculation error, taken as 1e-9°.
+    pub(crate) fn is_negligible(&self) -> bool {
+        // 1e-9° is 0.0000036 arcseconds.
+        self.seconds == 0 && self.fraction.as_slice() <= &[0, 0, 0, 0, 0, 3, 6][..]
+    }
+
     #[cfg(test)]
     pub(crate) fn within_orb(&self, other: &Self, angle: u16, orb: &Self) -> bool {
         self.separation(other)

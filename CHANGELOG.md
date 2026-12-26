@@ -7,6 +7,12 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Stop drawing an extra house label such as `X` or `IV` beside `MC`, `IC`, `Asc` or `Dsc` when the axis and the cusp are the same point but their supplied positions differ by floating-point error. Positions up to 0.000000001° apart now count as one, also across 0° Aries.
+
+## [0.7.0] - 2026-12-25
+
 ### Added
 
 - The `nrchart-core` and `nrchart-cli` packages are available on crates.io starting with 0.7.0. Install the command with `cargo install nrchart-cli` or add the library with `cargo add nrchart-core`.
@@ -146,7 +152,8 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - WebAssembly package for browser use.
 - Conformance suite with example inputs and expected SVGs.
 
-[Unreleased]: https://github.com/West1572/nrchart/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/West1572/nrchart/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/West1572/nrchart/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/West1572/nrchart/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/West1572/nrchart/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/West1572/nrchart/compare/v0.3.0...v0.4.0

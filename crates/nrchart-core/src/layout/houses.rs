@@ -133,9 +133,21 @@ pub(super) fn layout(
     }
 
     if let Some(houses) = data.houses.as_ref().filter(|_| settings.houses) {
+        // Callers may compute an axis and its cusp separately in f64, so their last
+        // digits can differ. Each end replaces only the nearest such cusp, which
+        // keeps a neighbouring cusp visible however small the house is.
+        let replaced: Vec<_> = ends
+            .iter()
+            .filter_map(|end| {
+                (0..12)
+                    .map(|i| (end.separation(&houses.0[i].exact), i))
+                    .min()
+                    .filter(|(separation, _)| separation.is_negligible())
+                    .map(|(_, i)| i)
+            })
+            .collect();
         for (i, name) in NAMES.into_iter().enumerate() {
-            // Distinct decimal angles can round to the same SVG coordinates.
-            if ends.contains(&houses.0[i].exact) {
+            if replaced.contains(&i) {
                 continue;
             }
             let cusp = houses.0[i].clone();
