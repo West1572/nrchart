@@ -7,6 +7,24 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Language v0.6 adds `density dense|compact`, `legend on|off`, per-chart `number 1|2|3|4`, `cusp-degrees`, `retrograde`, `degrees`, and settings-only `aspect-numbers`. Unnumbered charts receive the lowest free numbers in source order; explicit accents override number-based theme colours.
+- `Theme::owned` returns an owned built-in theme for customization without a struct literal.
+
+### Changed
+
+- **Breaking** — several charts use a fixed dense wheel by default. Each chart colours its houses, axes, planets and identifiers with its accent; house numbers sit inside their sectors, axis labels share one outer spread, and the canvas no longer grows with ring width. Chart order remains outermost first.
+- `density compact` selects the 512-unit wheel with a 444-unit zodiac; `density dense` selects 768/692. `canvas` only scales the result. The legend sits below the wheel and extends only the canvas. A legacy single chart remains byte-identical unless it explicitly selects a density.
+- Multi-chart cusp degrees, planet degrees and aspect endpoint numbers default off, and retrograde markers default off with four charts. Without degree text, R shares the planet's collision footprint on the nearest side that fits inside the ring, and spreading leaves more space. Crowded drawings spread planets with exact pointers, then hide retrograde markers and conflicting house numbers before allowing minimal residual overlap; valid input always renders deterministically.
+- **Breaking** — configuration structs and `Switch` are non-exhaustive. Construct them with `Default` or builders and then read or assign their fields; custom themes can start from `Theme::owned`.
+
+### Fixed
+
+- Aspect glyphs search the full available chord for a clear position instead of falling back to a known collision at the midpoint.
+
+## [0.7.1] - 2026-12-26
+
 ### Fixed
 
 - Stop drawing an extra house label such as `X` or `IV` beside `MC`, `IC`, `Asc` or `Dsc` when the axis and the cusp are the same point but their supplied positions differ by floating-point error. Positions up to 0.000000001° apart now count as one, also across 0° Aries.
@@ -152,7 +170,8 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - WebAssembly package for browser use.
 - Conformance suite with example inputs and expected SVGs.
 
-[Unreleased]: https://github.com/West1572/nrchart/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/West1572/nrchart/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/West1572/nrchart/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/West1572/nrchart/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/West1572/nrchart/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/West1572/nrchart/compare/v0.4.0...v0.5.0

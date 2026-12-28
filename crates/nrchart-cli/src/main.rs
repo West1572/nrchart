@@ -240,15 +240,14 @@ fn run(input: &Path, action: Action<'_>) -> ExitCode {
     let result = match action {
         Action::Check => nrchart_core::parse(&source).map(|_| ExitCode::SUCCESS),
         Action::Render { output, theme } => {
-            nrchart_core::render_with_options(&source, &nrchart_core::RenderOptions { theme }).map(
-                |svg| match output {
-                    Some(path) => match write_svg(input_file.as_ref(), path, &svg) {
-                        Ok(()) => ExitCode::SUCCESS,
-                        Err(error) => io_error("write", &path.to_string_lossy(), error),
-                    },
-                    None => write_stdout(&svg),
+            let options = nrchart_core::RenderOptions::with_theme(theme);
+            nrchart_core::render_with_options(&source, &options).map(|svg| match output {
+                Some(path) => match write_svg(input_file.as_ref(), path, &svg) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(error) => io_error("write", &path.to_string_lossy(), error),
                 },
-            )
+                None => write_stdout(&svg),
+            })
         }
     };
 

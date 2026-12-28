@@ -328,7 +328,22 @@ impl Houses {
     }
 }
 
+/// Ring density of a drawing. Selects one of the two fixed radial profiles.
+///
+/// The default depends on the number of charts: a single chart keeps the legacy
+/// layout unless a density is requested, while several charts default to
+/// [`Dense`](Self::Dense).
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Density {
+    /// Regular profile: 768 × 768 viewBox units with a 692-unit zodiac.
+    Dense,
+    /// Compact profile: 512 × 512 viewBox units with a 444-unit zodiac.
+    Compact,
+}
+
 /// Optional chart-level visibility overrides.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DisplaySwitches {
     /// House grid visibility.
@@ -341,10 +356,17 @@ pub struct DisplaySwitches {
     pub mc_ic: Option<bool>,
     /// Label visibility.
     pub labels: Option<bool>,
+    /// Cusp degree superscripts.
+    pub cusp_degrees: Option<bool>,
+    /// Retrograde markers.
+    pub retrograde: Option<bool>,
+    /// Planet degree and minute labels.
+    pub degrees: Option<bool>,
 }
 
 /// Visibility after applying chart overrides and drawing defaults.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EffectiveDisplay {
     /// House grid visibility.
     pub houses: bool,
@@ -354,11 +376,31 @@ pub struct EffectiveDisplay {
     pub mc_ic: bool,
     /// Label visibility.
     pub labels: bool,
+    /// Cusp degree superscripts.
+    pub cusp_degrees: bool,
+    /// Retrograde markers.
+    pub retrograde: bool,
+    /// Planet degree and minute labels.
+    pub degrees: bool,
 }
 
 impl Wheel {
-    /// Resolve visibility against the current drawing settings.
+    /// Resolve visibility against the current drawing settings, as for a single chart.
     pub fn effective_display(&self, global: &Settings) -> EffectiveDisplay {
+        self.effective_display_for_count(global, 1)
+    }
+
+    /// Resolve visibility for a drawing with `count` charts.
+    ///
+    /// Cusp degrees default on for a single chart and off for several, and
+    /// retrograde markers default off for four charts and on otherwise. A
+    /// chart override wins over a setting, which wins over the automatic
+    /// default.
+    pub(crate) fn effective_display_for_count(
+        &self,
+        global: &Settings,
+        count: usize,
+    ) -> EffectiveDisplay {
         let local = self.display;
         EffectiveDisplay {
             houses: local.houses.or(global.houses).unwrap_or(true),
@@ -375,8 +417,49 @@ impl Wheel {
                 .or(global.mc_ic)
                 .or(global.angles)
                 .unwrap_or(true),
+            cusp_degrees: local
+                .cusp_degrees
+                .or(global.cusp_degrees)
+                .unwrap_or(count == 1),
+            retrograde: local.retrograde.or(global.retrograde).unwrap_or(count < 4),
+            degrees: local.degrees.or(global.degrees).unwrap_or(count == 1),
         }
     }
+}
+
+/// Assigns the final ring number for each wheel.
+///
+/// Explicit [`Wheel::number`] values are reserved and must be unique and in
+/// range. Unnumbered wheels take the smallest free number from 1 through 4 in
+/// source order. Returns the one-based number for every wheel, or a static
+/// error message for an invalid model.
+pub(crate) fn resolved_wheel_numbers(wheels: &[Wheel]) -> Result<Vec<usize>, &'static str> {
+    let mut used = [false; 4];
+    let mut numbers = vec![0usize; wheels.len()];
+    for (index, wheel) in wheels.iter().enumerate() {
+        if let Some(number) = wheel.number {
+            let number = usize::from(number);
+            if !(1..=4).contains(&number) {
+                return Err("chart number must be between 1 and 4");
+            }
+            if used[number - 1] {
+                return Err("duplicate chart number");
+            }
+            used[number - 1] = true;
+            numbers[index] = number;
+        }
+    }
+    for slot in &mut numbers {
+        if *slot == 0 {
+            let free = used
+                .iter()
+                .position(|&taken| !taken)
+                .expect("wheel count is validated before numbering");
+            used[free] = true;
+            *slot = free + 1;
+        }
+    }
+    Ok(numbers)
 }
 
 /// One set of body placements and optional house cusps.
@@ -392,6 +475,8 @@ pub struct Wheel {
     pub label: Option<String>,
     /// Opaque external identifier supplied by the ref directive.
     pub reference: Option<String>,
+    /// Stable ring number, 1 through 4. Assigned by declaration order when absent.
+    pub number: Option<u8>,
     /// Local display overrides.
     pub display: DisplaySwitches,
     /// Supplied metadata.
@@ -571,6 +656,7 @@ pub enum Orientation {
 }
 
 /// Explicit document settings. Missing values use renderer defaults.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Settings {
     /// Drawing title override.
@@ -581,6 +667,10 @@ pub struct Settings {
     pub canvas: Option<String>,
     /// Reference direction.
     pub orient: Option<Orientation>,
+    /// Ring density. The default depends on the number of charts.
+    pub density: Option<Density>,
+    /// Whether to draw the legend under the wheel.
+    pub legend: Option<bool>,
     /// House grid visibility.
     pub houses: Option<bool>,
     /// Common axis visibility.
@@ -591,6 +681,14 @@ pub struct Settings {
     pub mc_ic: Option<bool>,
     /// Label visibility.
     pub labels: Option<bool>,
+    /// Cusp degree superscripts.
+    pub cusp_degrees: Option<bool>,
+    /// Retrograde markers.
+    pub retrograde: Option<bool>,
+    /// Planet degree and minute labels.
+    pub degrees: Option<bool>,
+    /// Chart numbers at aspect endpoints. Defaults off for several charts.
+    pub aspect_numbers: Option<bool>,
     /// Global aspect defaults.
     pub filter: Filter,
 }
@@ -761,5 +859,98 @@ mod tests {
         }
         assert_eq!(Sign::from_name("Ophiuchus"), None);
         assert_eq!(Body::from_name("Earth"), None);
+    }
+
+    fn wheel(number: Option<u8>, display: DisplaySwitches) -> Wheel {
+        Wheel {
+            number,
+            display,
+            ..Wheel::default()
+        }
+    }
+
+    #[test]
+    fn unnumbered_charts_take_the_lowest_free_numbers_in_source_order() {
+        // First unnumbered + second explicit 1 => numbers 2, 1.
+        let wheels = vec![
+            wheel(None, DisplaySwitches::default()),
+            wheel(Some(1), DisplaySwitches::default()),
+        ];
+        assert_eq!(resolved_wheel_numbers(&wheels).unwrap(), [2, 1]);
+
+        let wheels = vec![
+            wheel(Some(3), DisplaySwitches::default()),
+            wheel(None, DisplaySwitches::default()),
+            wheel(Some(1), DisplaySwitches::default()),
+            wheel(None, DisplaySwitches::default()),
+        ];
+        assert_eq!(resolved_wheel_numbers(&wheels).unwrap(), [3, 2, 1, 4]);
+    }
+
+    #[test]
+    fn wheel_numbers_reject_duplicates_and_out_of_range() {
+        let wheels = vec![
+            wheel(Some(2), DisplaySwitches::default()),
+            wheel(Some(2), DisplaySwitches::default()),
+        ];
+        assert_eq!(
+            resolved_wheel_numbers(&wheels),
+            Err("duplicate chart number")
+        );
+        assert_eq!(
+            resolved_wheel_numbers(&[wheel(Some(0), DisplaySwitches::default())]),
+            Err("chart number must be between 1 and 4")
+        );
+        assert_eq!(
+            resolved_wheel_numbers(&[wheel(Some(5), DisplaySwitches::default())]),
+            Err("chart number must be between 1 and 4")
+        );
+    }
+
+    #[test]
+    fn effective_display_resolves_cusp_degrees_and_retrograde_by_count() {
+        let settings = Settings::default();
+        let single = wheel(None, DisplaySwitches::default());
+        assert!(
+            single
+                .effective_display_for_count(&settings, 1)
+                .cusp_degrees
+        );
+        assert!(
+            !single
+                .effective_display_for_count(&settings, 2)
+                .cusp_degrees
+        );
+        assert!(single.effective_display_for_count(&settings, 3).retrograde);
+        assert!(!single.effective_display_for_count(&settings, 4).retrograde);
+        assert!(single.effective_display_for_count(&settings, 1).degrees);
+        assert!(!single.effective_display_for_count(&settings, 2).degrees);
+
+        let settings = Settings {
+            cusp_degrees: Some(true),
+            retrograde: Some(true),
+            degrees: Some(true),
+            ..Settings::default()
+        };
+        assert!(
+            single
+                .effective_display_for_count(&settings, 2)
+                .cusp_degrees
+        );
+        assert!(single.effective_display_for_count(&settings, 4).retrograde);
+        assert!(single.effective_display_for_count(&settings, 2).degrees);
+
+        let local = wheel(
+            None,
+            DisplaySwitches {
+                cusp_degrees: Some(false),
+                retrograde: Some(false),
+                degrees: Some(false),
+                ..DisplaySwitches::default()
+            },
+        );
+        assert!(!local.effective_display_for_count(&settings, 1).cusp_degrees);
+        assert!(!local.effective_display_for_count(&settings, 1).retrograde);
+        assert!(!local.effective_display_for_count(&settings, 1).degrees);
     }
 }

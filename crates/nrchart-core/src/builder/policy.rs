@@ -11,6 +11,12 @@ pub enum Setting {
     Canvas(String),
     /// Reference direction.
     Orient(Facing),
+    /// Ring density.
+    Density(Density),
+    /// Legend visibility.
+    Legend(bool),
+    /// Chart numbers at aspect endpoints.
+    AspectNumbers(bool),
     /// Global visibility.
     Display(Switch, bool),
     /// Global aspect policy.
@@ -27,6 +33,7 @@ pub enum Facing {
 }
 
 /// Visibility override.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Copy, Eq, Ord, PartialOrd)]
 pub enum Switch {
     /// House grid.
@@ -39,6 +46,12 @@ pub enum Switch {
     McIc,
     /// Position labels.
     Labels,
+    /// Cusp degree superscripts.
+    CuspDegrees,
+    /// Retrograde markers.
+    Retrograde,
+    /// Planet degree and minute labels.
+    Degrees,
 }
 
 /// Wheel-specific setting.
@@ -56,6 +69,8 @@ pub enum WheelSetting {
     Node(Node),
     /// Lilith convention.
     Lilith(Lilith),
+    /// Stable ring number, 1 through 4.
+    Number(u8),
     /// Wheel visibility.
     Display(Switch, bool),
 }
@@ -195,6 +210,18 @@ impl ChartBuilder {
                     scope.error(at, Part::Value, ErrorKind::InvalidCanvas)
                 }
             }
+            Setting::Density(d) => {
+                scope.key(Key::Density, at);
+                s.density = Some(d)
+            }
+            Setting::Legend(v) => {
+                scope.key(Key::Legend, at);
+                s.legend = Some(v)
+            }
+            Setting::AspectNumbers(v) => {
+                scope.key(Key::AspectNumbers, at);
+                s.aspect_numbers = Some(v)
+            }
             Setting::Orient(f) => {
                 let first = !scope.keys.contains_key(&Key::Orient);
                 scope.key(Key::Orient, at);
@@ -221,6 +248,9 @@ impl ChartBuilder {
                     Switch::AscDsc => &mut s.asc_dsc,
                     Switch::McIc => &mut s.mc_ic,
                     Switch::Labels => &mut s.labels,
+                    Switch::CuspDegrees => &mut s.cusp_degrees,
+                    Switch::Retrograde => &mut s.retrograde,
+                    Switch::Degrees => &mut s.degrees,
                 } = Some(v)
             }
         }
@@ -273,6 +303,11 @@ impl WheelBuilder {
                 );
                 Key::Lilith
             }
+            WheelSetting::Number(n) => {
+                w.number = Some(n);
+                self.number_origin = Some(at);
+                Key::Number
+            }
             WheelSetting::Display(k, v) => {
                 let s = &mut w.display;
                 *match k {
@@ -281,6 +316,9 @@ impl WheelBuilder {
                     Switch::AscDsc => &mut s.asc_dsc,
                     Switch::McIc => &mut s.mc_ic,
                     Switch::Labels => &mut s.labels,
+                    Switch::CuspDegrees => &mut s.cusp_degrees,
+                    Switch::Retrograde => &mut s.retrograde,
+                    Switch::Degrees => &mut s.degrees,
                 } = Some(v);
                 Key::Display(k)
             }

@@ -1,0 +1,17 @@
+settings
+  density dense
+  legend off
+end
+
+chart "Lowest free" as A
+  SUN 10
+end
+
+chart "Explicit first" as B
+  number 1
+  SUN 40 R
+end
+
+chart "Free third" as C
+  SUN 90
+end

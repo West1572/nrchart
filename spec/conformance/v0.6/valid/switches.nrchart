@@ -1,0 +1,20 @@
+settings
+  density dense
+  legend off
+  degrees on
+  aspect-numbers on
+end
+
+chart "First" as A
+  number 1
+  SUN 0 R
+end
+
+chart "Second" as B
+  number 2
+  SUN 60 R
+end
+
+aspects A and B
+  SUN -60- SUN
+end

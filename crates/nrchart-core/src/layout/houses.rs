@@ -1,4 +1,4 @@
-use super::{Point, Segment, WheelLayout, CENTER};
+use super::{Point, Profile, Segment, WheelLayout, CENTER};
 use crate::{geometry::spread, theme::Theme, EffectiveDisplay, Wheel};
 const NAMES: [&str; 12] = [
     "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII",
@@ -22,6 +22,7 @@ pub(crate) struct HouseLayout {
 
 pub(crate) struct HouseLine {
     pub segment: Segment,
+    pub extension: Option<Segment>,
     pub stroke: Stroke,
     pub marker: Option<AxisMarker>,
 }
@@ -36,8 +37,11 @@ pub(crate) enum AxisMarker {
 }
 pub(crate) struct Label {
     pub name: &'static str,
-    pub degree: u8,
+    pub degree: Option<u8>,
     pub position: Point,
+    pub longitude: f64,
+    pub leader: Option<Segment>,
+    pub axis: bool,
 }
 
 impl HouseLayout {
@@ -69,16 +73,23 @@ pub(super) fn layout(
     data: &Wheel,
     settings: &EffectiveDisplay,
     layout: &WheelLayout,
+    global: &WheelLayout,
     theme: &Theme,
-    multi: bool,
+    profile: Option<Profile>,
+    single_dense: bool,
 ) -> Option<HouseLayout> {
-    let tick = layout.band_outer + if multi { 12. } else { TICK_EXTENSION };
-    let label_radius = if multi {
-        layout.band_outer + 49.
+    let dense = profile.is_some() && !single_dense;
+    let tick = if dense || single_dense {
+        global.band_outer + 8.0
+    } else {
+        layout.band_outer + TICK_EXTENSION
+    };
+    let label_radius = if dense || single_dense {
+        profile.expect("density profile").axis_label
     } else {
         LABEL_RADIUS
     };
-    let marker = layout.band_outer + if multi { 16. } else { MARKER_OFFSET };
+    let marker = layout.band_outer + if single_dense { 15.0 } else { MARKER_OFFSET };
     let mut lines = Vec::new();
     let mut ends = Vec::new();
     let mut positions = Vec::new();
@@ -98,7 +109,20 @@ pub(super) fn layout(
             .enumerate()
         {
             let at = |r| layout.point(r, longitude.degrees());
-            let (end, symbol) = if i == 1 {
+            let (end, symbol) = if dense && asc && i == 0 {
+                let tip = at(global.band_outer + 8.0);
+                let (x, y) = at(global.band_outer + 2.0);
+                let (ux, uy) = at(1.0);
+                let dx = (uy - CENTER) * theme.arrow_half_height;
+                let dy = (CENTER - ux) * theme.arrow_half_height;
+                (
+                    tick,
+                    Some(AxisMarker::Arrow {
+                        tip,
+                        base: ((x - dx, y - dy), (x + dx, y + dy)),
+                    }),
+                )
+            } else if dense || i == 1 {
                 (tick, None)
             } else if asc {
                 let tip = at(marker + theme.arrow_tip_offset);
@@ -123,19 +147,25 @@ pub(super) fn layout(
                     }),
                 )
             };
+            let segment_end = if dense { layout.band_outer } else { end };
             lines.push(HouseLine {
-                segment: (at(if multi { layout.aspect } else { 0.0 }), at(end)),
+                segment: (at(if dense { layout.aspect } else { 0.0 }), at(segment_end)),
+                extension: dense.then(|| (at(global.band_outer + 2.0), at(tick))),
                 stroke: if asc { Stroke::Asc } else { Stroke::Mc },
                 marker: symbol,
             });
-            positions.push((names[i], longitude));
+            positions.push((
+                names[i],
+                longitude.degrees(),
+                longitude.degree_in_sign(),
+                true,
+            ));
         }
     }
 
     if let Some(houses) = data.houses.as_ref().filter(|_| settings.houses) {
-        // Callers may compute an axis and its cusp separately in f64, so their last
-        // digits can differ. Each end replaces only the nearest such cusp, which
-        // keeps a neighbouring cusp visible however small the house is.
+        // An axis and its cusp share one stroke. Dense layouts still retain the
+        // house number at the sector midpoint.
         let replaced: Vec<_> = ends
             .iter()
             .filter_map(|end| {
@@ -147,17 +177,29 @@ pub(super) fn layout(
             })
             .collect();
         for (i, name) in NAMES.into_iter().enumerate() {
-            if replaced.contains(&i) {
+            if !dense && replaced.contains(&i) {
                 continue;
             }
             let cusp = houses.0[i].clone();
-            let at = |r| layout.point(r, cusp.degrees());
-            lines.push(HouseLine {
-                segment: (at(layout.aspect), at(tick)),
-                stroke: Stroke::Cusp((at(layout.band_inner), at(layout.band_outer))),
-                marker: None,
-            });
-            positions.push((name, cusp));
+            if !dense || !replaced.contains(&i) {
+                let at = |r| layout.point(r, cusp.degrees());
+                lines.push(HouseLine {
+                    segment: (
+                        at(layout.aspect),
+                        at(if dense { layout.band_outer } else { tick }),
+                    ),
+                    extension: None,
+                    stroke: Stroke::Cusp((at(layout.band_inner), at(layout.band_outer))),
+                    marker: None,
+                });
+            }
+            let longitude = if dense {
+                let next = houses.0[(i + 1) % 12].degrees();
+                cusp.degrees() + (next - cusp.degrees()).rem_euclid(360.0) / 2.0
+            } else {
+                cusp.degrees()
+            };
+            positions.push((name, longitude, cusp.degree_in_sign(), false));
         }
     }
     if lines.is_empty() {
@@ -166,23 +208,29 @@ pub(super) fn layout(
     if !settings.labels {
         positions.clear();
     }
-    let longitudes: Vec<_> = positions.iter().map(|(_, p)| p.degrees()).collect();
+    let longitudes: Vec<_> = positions
+        .iter()
+        .map(|(_, longitude, _, _)| *longitude)
+        .collect();
+    let legacy = (!dense && !single_dense).then(|| spread(&longitudes, LABEL_GAP));
     let labels = positions
         .into_iter()
-        .zip(spread(
-            &longitudes,
-            if multi {
-                (48.0 / label_radius).to_degrees()
+        .enumerate()
+        .map(|(index, (name, original, degree, axis))| {
+            let longitude = legacy.as_ref().map_or(original, |spread| spread[index]);
+            let radius = if dense && !axis {
+                layout.aspect + 10.0
             } else {
-                LABEL_GAP
-            },
-        ))
-        .map(|((name, p), longitude)| {
-            let (x, y) = layout.point(label_radius, longitude);
+                label_radius
+            };
+            let (x, y) = layout.point(radius, longitude);
             Label {
                 name,
-                degree: p.degree_in_sign(),
-                position: (x, y + 5.0),
+                degree: (axis || settings.cusp_degrees).then_some(degree),
+                position: (x, y + if dense { 3.0 } else { 5.0 }),
+                longitude: original,
+                leader: None,
+                axis,
             }
         })
         .collect();

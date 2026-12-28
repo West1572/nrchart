@@ -4,10 +4,12 @@ use crate::geometry::{
     TICK_LENGTH_5_DEG,
 };
 
-use crate::{theme::Theme, AspectKind, BodyRef, Chart, Placement, Sign};
+use crate::{theme::Theme, AspectKind, BodyRef, Chart, Density, EffectiveDisplay, Placement, Sign};
 
 mod houses;
+mod planets;
 pub(crate) use houses::{AxisMarker, HouseLayout, Stroke};
+use planets::body_box;
 
 const CENTER: f64 = 300.0;
 pub(crate) type Point = (f64, f64);
@@ -27,6 +29,9 @@ pub(crate) struct Layout<'a> {
     pub rings: Vec<Ring<'a>>,
     pub aspects: Option<Vec<AspectLayout>>,
     pub mask_size: f64,
+    pub density: Option<Density>,
+    pub show_legend: bool,
+    pub numbered: bool,
 }
 
 pub(crate) struct Sector {
@@ -38,21 +43,30 @@ pub(crate) struct Sector {
 
 pub(crate) struct Ring<'a> {
     pub houses: Option<HouseLayout>,
+    pub inner: f64,
     pub outer: f64,
+    pub number: usize,
+    pub number_radius: f64,
+    pub number_size: f64,
     pub badge: Point,
     pub caption: &'a str,
     pub accent: &'a str,
     pub pointer: &'a str,
     pub glyph_radius: f64,
-    pub label_radius: f64,
+    pub track_outer: f64,
     pub bodies: Vec<BodyLayout<'a>>,
 }
 
+#[derive(Clone)]
 pub(crate) struct BodyLayout<'a> {
     pub placement: &'a Placement,
+    pub degrees: bool,
+    pub display: f64,
+    pub draw_pointer: bool,
     pub exact: Point,
     pub control: Point,
     pub pointer_end: Point,
+    pub pointer_path: Vec<Point>,
     pub glyph: Point,
     pub label: Option<Point>,
     pub retrograde: Option<Point>,
@@ -78,9 +92,48 @@ fn body_degrees(position: &crate::Longitude) -> f64 {
     (seconds / 3600.).min(360.0_f64.next_down())
 }
 
+#[derive(Clone, Copy)]
+struct Profile {
+    side: f64,
+    aspect: f64,
+    band_inner: f64,
+    band_outer: f64,
+    axis_label: f64,
+}
+
+impl Profile {
+    fn new(density: Density) -> Self {
+        match density {
+            Density::Dense => Self {
+                side: 768.0,
+                aspect: 168.0,
+                band_inner: 302.0,
+                band_outer: 346.0,
+                axis_label: 362.0,
+            },
+            Density::Compact => Self {
+                side: 512.0,
+                aspect: 62.0,
+                band_inner: 192.0,
+                band_outer: 222.0,
+                axis_label: 238.0,
+            },
+        }
+    }
+}
+
 pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Theme) -> Layout<'a> {
     let count = chart.wheels.len();
-    let multi = count > 1;
+    let density = chart
+        .settings
+        .density
+        .or((count > 1).then_some(Density::Dense));
+    let profile = density.map(Profile::new);
+    let dense = profile.is_some();
+    let single_dense = dense && count == 1;
+    let multi_dense = dense && !single_dense;
+    let numbers = crate::model::resolved_wheel_numbers(&chart.wheels)
+        .expect("wheel numbers are validated before layout");
     let mut wheel = WheelLayout {
         origin: match chart.settings.orient {
             Some(crate::Orientation::Asc(index)) => chart
@@ -92,76 +145,159 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Theme) -> Layout<'a> {
         },
         ..WheelLayout::DEFAULT
     };
-    // Build outwards, leaving the central chord geometry unchanged.
-    // 160 + 80 per ring + 14 for ticks + 38 for the band + 8 margin
-    // gives the trial sides of 760, 920 and 1080 before annotations.
-    if multi {
-        wheel.aspect = 160.0;
-    }
-    let mut rings = Vec::new();
-    let mut radius = wheel.aspect
-        + if multi && !chart.aspects.is_empty() {
-            18.0 * count as f64
+    if let Some(p) = profile {
+        wheel.aspect = if single_dense {
+            match density.expect("single density") {
+                Density::Dense => 213.0,
+                Density::Compact => 137.0,
+            }
         } else {
-            0.0
+            p.aspect
         };
-    for (index, source) in chart.wheels.iter().enumerate().rev() {
-        let display = source.effective_display(&chart.settings);
+        wheel.band_inner = p.band_inner;
+        wheel.band_outer = p.band_outer;
+    }
+    let ring_width = profile.map_or(0.0, |p| (p.band_inner - p.aspect) / count as f64);
+    let mut rings = Vec::new();
+    for (index, source) in chart.wheels.iter().enumerate() {
+        let display = source.effective_display_for_count(&chart.settings, count);
         let mut local = WheelLayout {
             origin: wheel.origin,
             ..WheelLayout::DEFAULT
         };
-        if multi {
-            local.aspect = radius;
-            local.label = radius + 21.0;
-            local.planet_glyph = radius + 46.0;
-            local.band_inner = radius + 80.0;
-            local.band_outer = local.band_inner;
+        let mut outer = local.band_inner;
+        let mut inner = local.aspect;
+        let mut number_radius = local.planet_glyph + 20.0;
+        let mut track_outer = outer;
+        if let Some(p) = profile {
+            outer = p.band_inner - index as f64 * ring_width;
+            inner = outer - ring_width;
+            if single_dense {
+                track_outer = outer;
+                local.aspect = wheel.aspect;
+                local.band_inner = p.band_inner;
+                local.band_outer = p.band_outer;
+                local.planet_glyph = p.band_inner
+                    - if matches!(density, Some(Density::Compact)) {
+                        22.0
+                    } else {
+                        29.0
+                    };
+                local.label = p.band_inner
+                    - if matches!(density, Some(Density::Compact)) {
+                        36.0
+                    } else {
+                        54.0
+                    };
+            } else {
+                track_outer = outer - if index == 0 { TICK_LENGTH_10_DEG } else { 0.0 };
+                local.aspect = inner;
+                local.band_inner = outer;
+                local.band_outer = outer;
+                let inset = if matches!(density, Some(Density::Compact)) {
+                    16.0
+                } else {
+                    18.0
+                };
+                local.planet_glyph =
+                    (outer - inset).min(track_outer - 50.0 * theme.planet_scale - 2.0);
+                local.label = (local.planet_glyph - 25.0).max(inner + 7.0);
+                number_radius = inner + ring_width * 0.55;
+            }
         }
-        let houses = houses::layout(source, &display, &local, theme, multi);
-        radius = local.band_inner;
-        if multi && houses.is_some() {
-            radius += if display.labels { 76.0 } else { 32.0 };
-        }
-        let mut ring = Ring::new(source, &local, display.labels, multi);
+        let houses = houses::layout(
+            source,
+            &display,
+            &local,
+            &wheel,
+            theme,
+            profile,
+            single_dense,
+        );
+        let mut ring = Ring::new(
+            source,
+            &local,
+            &display,
+            density.filter(|_| multi_dense),
+            single_dense,
+            track_outer,
+            theme,
+        );
         ring.houses = houses;
-        ring.outer = radius;
+        ring.inner = inner;
+        ring.outer = outer;
+        ring.number = numbers[index];
+        ring.number_radius = number_radius;
+        ring.number_size = match density {
+            Some(Density::Dense) => 10.0,
+            Some(Density::Compact) => 8.5,
+            None => 0.0,
+        };
         let accent = source.accent.as_deref().filter(|_| theme.document_accents);
-        ring.accent = accent.unwrap_or(theme.layer_accents[index]);
-        ring.pointer = accent.unwrap_or(theme.pointer);
+        ring.accent = accent.unwrap_or(theme.layer_accents[numbers[index] - 1]);
+        ring.pointer = if multi_dense {
+            ring.accent
+        } else {
+            accent.unwrap_or(theme.pointer)
+        };
+        if multi_dense {
+            planets::annotate(&mut ring, &local, &display, theme);
+            ring.place_house_labels(&local, theme);
+        }
         rings.push(ring);
     }
-    rings.reverse();
-    if multi {
-        place_ring_numbers(&mut rings);
+    if dense {
+        if multi_dense || chart.wheels[0].number.is_some() {
+            place_ring_numbers(&mut rings, theme);
+        }
+        spread_axis_labels(
+            &mut rings,
+            &wheel,
+            profile.expect("dense profile"),
+            single_dense,
+        );
     }
-    let mut padding = rings[0].houses.as_ref().map_or(0.0, HouseLayout::padding);
-    if theme.house_frame {
-        let labels = chart.wheels[0].effective_display(&chart.settings).labels;
-        padding = padding.max(HouseLayout::frame(labels));
-    }
-    let mut size = 2.0 * (CENTER + padding);
-    let mut top = -padding;
-    let mut legend = (0., 0.);
-    if multi {
-        wheel.band_inner = radius + TICK_LENGTH_10_DEG;
-        wheel.band_outer = wheel.band_inner + 38.0;
-        let half = wheel.band_outer + 8.0;
-        let width = rings
+
+    let numbered = count > 1 || chart.wheels[0].number.is_some();
+    let legend = dense && numbered && chart.settings.legend.unwrap_or(true);
+    let (canvas, view_box, legend_position) = if let Some(p) = profile {
+        let caption_width = rings
             .iter()
             .map(|r| r.caption.chars().count())
             .max()
             .unwrap_or(0) as f64
             * 15.0
-            + 64.0;
-        size = (2.0 * half + count as f64 * 22.0 + 8.0).max(width);
-        padding = size / 2.0 - CENTER;
-        top = CENTER - half;
-        legend = (CENTER - half + 20.0, CENTER + half + 12.0);
-        if width > 2.0 * half {
-            legend.0 = 20.0 - padding;
+            + 48.0;
+        let width = if legend {
+            p.side.max(caption_width)
+        } else {
+            p.side
+        };
+        let height = p.side
+            + if legend {
+                16.0 + 22.0 * count as f64
+            } else {
+                0.0
+            };
+        let left = CENTER - width / 2.0;
+        let top = CENTER - p.side / 2.0;
+        (
+            (width, height),
+            ((left, top), (width, height)),
+            (left + 16.0, top + p.side + 20.0),
+        )
+    } else {
+        let mut padding = rings[0].houses.as_ref().map_or(0.0, HouseLayout::padding);
+        if theme.house_frame {
+            padding = padding.max(HouseLayout::frame(display_labels(chart)));
         }
-    }
+        let size = 2.0 * (CENTER + padding);
+        (
+            (size, size),
+            ((-padding, -padding), (size, size)),
+            (0.0, 0.0),
+        )
+    };
     let center = (CENTER, CENTER);
     let sign_radius = (wheel.band_outer + wheel.band_inner) / 2.0;
     let sectors = Sign::ALL.map(|sign| {
@@ -184,7 +320,6 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Theme) -> Layout<'a> {
                 _ => TICK_LENGTH_1_DEG,
             };
             let longitude = f64::from(degree);
-
             (
                 wheel.point(wheel.band_inner, longitude),
                 wheel.point(wheel.band_inner - length, longitude),
@@ -204,19 +339,311 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Theme) -> Layout<'a> {
                 [wheel] => wheel.title.as_deref(),
                 _ => None,
             }),
-        canvas: (size, size),
-        view_box: ((-padding, top), (size, size)),
+        canvas,
+        view_box,
         center,
         wheel,
         sectors,
         ticks,
         line_numbers,
         badges,
-        legend,
+        legend: legend_position,
         rings,
         aspects,
         mask_size: 2.0 * CENTER,
+        density,
+        show_legend: legend,
+        numbered,
     }
+}
+
+fn display_labels(chart: &Chart) -> bool {
+    chart.wheels[0].effective_display(&chart.settings).labels
+}
+
+// Treat tangencies and near-equal costs alike across math libraries.
+// This tolerance is for placement only, never for comparing source longitudes.
+const PLACEMENT_EPS: f64 = 1e-8;
+
+struct AxisItem {
+    ring: usize,
+    label: usize,
+    exact: f64,
+    display: f64,
+    radius: f64,
+}
+
+fn spread_axis_labels(
+    rings: &mut [Ring],
+    wheel: &WheelLayout,
+    profile: Profile,
+    single_dense: bool,
+) {
+    let mut items = Vec::new();
+    let mut ticks = Vec::new();
+    let mut fixed = Vec::new();
+    for (ring_index, ring) in rings.iter().enumerate() {
+        for line in ring.houses.iter().flat_map(|h| &h.lines) {
+            if single_dense {
+                ticks.push(line.segment);
+            } else if let Some(segment) = line.extension {
+                ticks.push(segment);
+            }
+            if let Some(AxisMarker::Arrow { tip, base: (a, b) }) = line.marker {
+                let min_x = tip.0.min(a.0).min(b.0);
+                let max_x = tip.0.max(a.0).max(b.0);
+                let min_y = tip.1.min(a.1).min(b.1);
+                let max_y = tip.1.max(a.1).max(b.1);
+                fixed.push(((min_x - 1.0, min_y - 1.0), (max_x + 1.0, max_y + 1.0)));
+            }
+            if let Some(AxisMarker::Circle { center, radius }) = line.marker {
+                fixed.push((
+                    (center.0 - radius - 1.0, center.1 - radius - 1.0),
+                    (center.0 + radius + 1.0, center.1 + radius + 1.0),
+                ));
+            }
+        }
+        for (label_index, label) in ring
+            .houses
+            .iter()
+            .flat_map(|h| &h.labels)
+            .enumerate()
+            .filter(|(_, label)| label.axis || single_dense)
+        {
+            items.push(AxisItem {
+                ring: ring_index,
+                label: label_index,
+                exact: label.longitude.rem_euclid(360.0),
+                display: 0.0,
+                radius: profile.axis_label,
+            });
+        }
+    }
+    if items.is_empty() {
+        return;
+    }
+    items.sort_by(|a, b| {
+        a.exact
+            .total_cmp(&b.exact)
+            .then(a.ring.cmp(&b.ring))
+            .then(a.label.cmp(&b.label))
+    });
+    let mut largest_gap = -1.0;
+    let mut start = 0;
+    for index in 0..items.len() {
+        let next = if index + 1 == items.len() {
+            items[0].exact + 360.0
+        } else {
+            items[index + 1].exact
+        };
+        let gap = next - items[index].exact;
+        if gap > largest_gap + PLACEMENT_EPS {
+            largest_gap = gap;
+            start = (index + 1) % items.len();
+        }
+    }
+    items.rotate_left(start);
+    let mut turn = 0.0;
+    let mut previous = None;
+    for item in &mut items {
+        let mut value = item.exact + turn;
+        if previous.is_some_and(|previous| value < previous - PLACEMENT_EPS) {
+            turn += 360.0;
+            value += 360.0;
+        }
+        item.exact = value;
+        item.display = value;
+        previous = Some(value);
+    }
+
+    // Place in tick order after the largest original gap. Later labels avoid
+    // earlier ones, and the last also avoids the first across the seam.
+    let context = AxisContext {
+        wheel,
+        profile,
+        ticks: &ticks,
+        fixed: &fixed,
+    };
+    let mut boxes = Vec::new();
+    for index in 0..items.len() {
+        let lower = if index == 0 {
+            f64::NEG_INFINITY
+        } else {
+            items[index - 1].display
+        };
+        let upper = if index == 0 {
+            f64::INFINITY
+        } else {
+            items[0].display + 360.0
+        };
+        let (_, _, display, radius) =
+            search_axis_label(items[index].exact, lower, upper, &boxes, &context);
+        items[index].display = display;
+        items[index].radius = radius;
+        boxes.push(axis_bounds(wheel, radius, display).1);
+    }
+
+    for item in items {
+        let label = &mut rings[item.ring].houses.as_mut().expect("axis house").labels[item.label];
+        let (position, _) = axis_bounds(wheel, item.radius, item.display);
+        label.position = position;
+        let angular = (item.display - item.exact).abs().to_radians() * profile.axis_label;
+        let radial = item.radius - profile.axis_label;
+        if angular.hypot(radial) > 28.0 + PLACEMENT_EPS {
+            label.leader = Some((
+                wheel.point(profile.band_outer + 8.0, item.exact),
+                wheel.point(item.radius - 16.0, item.display),
+            ));
+        }
+        label.longitude = item.display.rem_euclid(360.0);
+    }
+}
+
+fn axis_bounds(wheel: &WheelLayout, radius: f64, longitude: f64) -> (Point, TextBox) {
+    let (x, y) = wheel.point(radius, longitude);
+    let position = (x, y + 4.0);
+    (position, text_box(position, 28.0, 18.0))
+}
+
+fn axis_score(
+    profile: Profile,
+    bounds: TextBox,
+    index: usize,
+    boxes: &[TextBox],
+    ticks: &[Segment],
+    fixed: &[TextBox],
+) -> usize {
+    let margin = if profile.side == 512.0 { 4.0 } else { 8.0 };
+    let left = CENTER - profile.side / 2.0 + margin;
+    let right = CENTER + profile.side / 2.0 - margin;
+    let mut score = usize::from(
+        bounds.0 .0 < left - PLACEMENT_EPS
+            || bounds.1 .0 > right + PLACEMENT_EPS
+            || bounds.0 .1 < left - PLACEMENT_EPS
+            || bounds.1 .1 > right + PLACEMENT_EPS,
+    );
+    score += usize::from(
+        point_box_distance((CENTER, CENTER), &bounds) < profile.band_outer + 1.0 - PLACEMENT_EPS,
+    );
+    score += ticks
+        .iter()
+        .filter(|&&segment| segment_box_distance(segment, &bounds) < 2.0 - PLACEMENT_EPS)
+        .count();
+    score += fixed
+        .iter()
+        .chain(
+            boxes
+                .iter()
+                .enumerate()
+                .filter_map(|(other, bounds)| (other != index).then_some(bounds)),
+        )
+        .filter(|other| boxes_overlap(&bounds, other))
+        .count();
+    score
+}
+
+struct AxisContext<'a> {
+    wheel: &'a WheelLayout,
+    profile: Profile,
+    ticks: &'a [Segment],
+    fixed: &'a [TextBox],
+}
+
+fn search_axis_label(
+    exact: f64,
+    lower: f64,
+    upper: f64,
+    boxes: &[TextBox],
+    context: &AxisContext,
+) -> (usize, f64, f64, f64) {
+    let AxisContext {
+        wheel,
+        profile,
+        ticks,
+        fixed,
+    } = *context;
+    let mut best = None;
+    for step in 0..=1440 {
+        let offset = ((step + 1) / 2) as f64 / 4.0;
+        let display = exact + if step % 2 == 1 { -offset } else { offset };
+        if display < lower - PLACEMENT_EPS || display > upper + PLACEMENT_EPS {
+            continue;
+        }
+        let angular = offset.to_radians() * profile.axis_label;
+        if best.is_some_and(|(score, distance, _, _): (usize, f64, f64, f64)| {
+            score == 0 && angular > distance + PLACEMENT_EPS
+        }) {
+            break;
+        }
+        for radial_step in 0..=80 {
+            let radial = f64::from(radial_step);
+            let radius = profile.axis_label + radial;
+            let distance = angular.hypot(radial);
+            if best.is_some_and(|(score, best_distance, _, _): (usize, f64, f64, f64)| {
+                score == 0 && distance > best_distance + PLACEMENT_EPS
+            }) {
+                break;
+            }
+            let (_, bounds) = axis_bounds(wheel, radius, display);
+            let score = axis_score(profile, bounds, boxes.len(), boxes, ticks, fixed);
+            let replace = best.is_none_or(
+                |(best_score, best_distance, _, _): (usize, f64, f64, f64)| {
+                    score < best_score
+                        || (score == best_score && distance < best_distance - PLACEMENT_EPS)
+                },
+            );
+            if replace {
+                best = Some((score, distance, display, radius));
+            }
+            if score == 0 {
+                break;
+            }
+        }
+    }
+    best.expect("at least one ordered axis candidate")
+}
+
+fn segment_box_distance((from, to): Segment, bounds: &TextBox) -> f64 {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let mut enter: f64 = 0.0;
+    let mut leave: f64 = 1.0;
+    let mut intersects = true;
+    for (p, q) in [
+        (-dx, from.0 - bounds.0 .0),
+        (dx, bounds.1 .0 - from.0),
+        (-dy, from.1 - bounds.0 .1),
+        (dy, bounds.1 .1 - from.1),
+    ] {
+        if p.abs() <= PLACEMENT_EPS {
+            if q < -PLACEMENT_EPS {
+                intersects = false;
+                break;
+            }
+            continue;
+        }
+        let ratio = q / p;
+        if p < 0.0 {
+            enter = enter.max(ratio);
+        } else {
+            leave = leave.min(ratio);
+        }
+    }
+    if intersects && enter <= leave + PLACEMENT_EPS {
+        return 0.0;
+    }
+    point_box_distance(from, bounds)
+        .min(point_box_distance(to, bounds))
+        .min(
+            [
+                (bounds.0 .0, bounds.0 .1),
+                (bounds.0 .0, bounds.1 .1),
+                (bounds.1 .0, bounds.0 .1),
+                (bounds.1 .0, bounds.1 .1),
+            ]
+            .into_iter()
+            .map(|corner| distance_to_segment(corner, (from, to)))
+            .fold(f64::INFINITY, f64::min),
+        )
 }
 
 impl WheelLayout {
@@ -225,12 +652,66 @@ impl WheelLayout {
     }
 }
 
+impl BodyLayout<'_> {
+    fn pointer_segments(&self) -> impl Iterator<Item = Segment> + '_ {
+        std::iter::once(self.exact)
+            .chain(self.pointer_path.iter().copied())
+            .zip(
+                self.pointer_path
+                    .iter()
+                    .copied()
+                    .chain(std::iter::once(self.pointer_end)),
+            )
+            .filter(|_| self.draw_pointer)
+    }
+
+    fn pointer_distance(&self, p: Point) -> f64 {
+        self.pointer_segments()
+            .map(|line| distance_to_segment(p, line))
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    fn glyph_footprint(&self, theme: &Theme) -> TextBox {
+        let mut bounds = body_box(self.placement.body, self.glyph, theme);
+        if !self.degrees {
+            if let Some(retrograde) = self.retrograde {
+                let retrograde = text_box(retrograde, 8.0, theme.label_size);
+                bounds.0 .0 = bounds.0 .0.min(retrograde.0 .0);
+                bounds.0 .1 = bounds.0 .1.min(retrograde.0 .1);
+                bounds.1 .0 = bounds.1 .0.max(retrograde.1 .0);
+                bounds.1 .1 = bounds.1 .1.max(retrograde.1 .1);
+            }
+        }
+        bounds
+    }
+}
+
 impl<'a> Ring<'a> {
-    fn new(source: &'a crate::Wheel, wheel: &WheelLayout, labels: bool, multi: bool) -> Self {
-        let placements = &source.placements;
+    fn new(
+        source: &'a crate::Wheel,
+        wheel: &WheelLayout,
+        display: &EffectiveDisplay,
+        multi: Option<Density>,
+        single_dense: bool,
+        track_outer: f64,
+        theme: &Theme,
+    ) -> Self {
+        let mut placements: Vec<_> = source.placements.iter().collect();
+        if multi.is_some() {
+            placements.sort_by(|a, b| {
+                a.longitude
+                    .exact
+                    .cmp(&b.longitude.exact)
+                    .then((a.body as usize).cmp(&(b.body as usize)))
+            });
+        }
         let mut ring = Self {
             houses: None,
+            inner: wheel.aspect,
             outer: wheel.band_inner,
+            number: 1,
+            number_radius: wheel.planet_glyph + 20.0,
+            number_size: 0.0,
             badge: (0., 0.),
             accent: "",
             pointer: "",
@@ -240,7 +721,7 @@ impl<'a> Ring<'a> {
                 .or(source.title.as_deref())
                 .unwrap_or(""),
             glyph_radius: wheel.planet_glyph,
-            label_radius: wheel.label,
+            track_outer,
             bodies: Vec::with_capacity(placements.len()),
         };
         let exact: Vec<_> = placements
@@ -248,49 +729,225 @@ impl<'a> Ring<'a> {
             .map(|p| body_degrees(&p.longitude))
             .collect();
         let position = |i: usize| &placements[i].longitude.exact;
-        let gap = if multi {
-            (34.0 / ring.label_radius).to_degrees()
+        let displays = if let Some(density) = multi {
+            planets::spread(&placements, &exact, source, display, wheel, density, theme)
         } else {
-            MIN_GAP
+            spread_by(&exact, MIN_GAP, |a, b| position(a).cmp(position(b)))
         };
-        let displays = spread_by(&exact, gap, |a, b| position(a).cmp(position(b)));
-        for ((placement, display), longitude) in placements.iter().zip(displays).zip(exact) {
-            let (x, y) = wheel.point(ring.label_radius, display);
+        for ((placement, display_longitude), longitude) in
+            placements.into_iter().zip(displays).zip(exact)
+        {
+            let (x, y) = wheel.point(wheel.label, display_longitude);
+            let glyph = wheel.point(ring.glyph_radius, display_longitude);
             ring.bodies.push(BodyLayout {
                 placement,
+                degrees: display.degrees,
+                display: display_longitude,
+                draw_pointer: multi.is_none(),
                 exact: wheel.point(wheel.band_inner, longitude),
-                // Approach the glyph radially. A straight chord from a crowded
-                // cluster can cross neighboring glyphs before reaching its target.
-                control: wheel.point(wheel.band_inner, display),
-                pointer_end: wheel.point(ring.glyph_radius + 13.0, display),
-                glyph: wheel.point(ring.glyph_radius, display),
-                label: labels.then_some((x, y + 3.0)),
-                retrograde: placement.retrograde.then_some((x, y + 14.0)),
+                control: wheel.point(wheel.band_inner, display_longitude),
+                pointer_end: wheel.point(ring.glyph_radius + 13.0, display_longitude),
+                pointer_path: Vec::new(),
+                glyph,
+                label: (display.labels && display.degrees).then_some((x, y + 3.0)),
+                retrograde: if multi.is_none() && placement.retrograde && display.retrograde {
+                    if !display.degrees {
+                        if single_dense {
+                            planets::retrograde_candidates(placement, glyph, theme)
+                                .into_iter()
+                                .find(|&at| {
+                                    ring_contains_text(
+                                        text_box(at, 8., theme.label_size),
+                                        ring.inner + 1.,
+                                        track_outer - 1.,
+                                    )
+                                })
+                        } else {
+                            compact_retrograde(glyph, ring.inner + 1.0, track_outer - 1.0, theme)
+                        }
+                    } else if single_dense {
+                        Some(wheel.point(wheel.label - 12.0, display_longitude))
+                    } else {
+                        Some((x, y + 14.0))
+                    }
+                } else {
+                    None
+                },
             });
         }
         ring
     }
 
     fn number_at(&self, angle: f64) -> Point {
-        point(CENTER, CENTER, self.glyph_radius + 20., angle)
+        point(CENTER, CENTER, self.number_radius, angle)
     }
 
-    fn number_fits(&self, angle: f64) -> bool {
+    fn number_conflicts(&self, angle: f64, theme: &Theme) -> usize {
         let p = self.number_at(angle);
-        // The track is 66 units outside the ring's inner edge, beyond
-        // endpoint annotations. Position labels are 45 units inward
-        // and house labels 63 outward. Only strokes and bodies can reach it.
-        self.houses
+        let mut conflicts = self
+            .houses
             .iter()
             .flat_map(|h| &h.lines)
-            .all(|line| distance_to_segment(p, line.segment) >= 17.)
-            && self.bodies.iter().all(|body| {
-                // The quadratic pointer stays within 10.5 units of its
-                // chord: control and end differ by 21, weighted by 2t(1-t).
-                (p.0 - body.glyph.0).hypot(p.1 - body.glyph.1) >= 26.
-                    && distance_to_segment(p, (body.exact, body.pointer_end)) >= 24.
+            .filter(|line| {
+                distance_to_segment(p, line.segment) < self.number_size + 3.0 - PLACEMENT_EPS
             })
+            .count();
+        conflicts += self
+            .houses
+            .iter()
+            .flat_map(|h| &h.labels)
+            .filter(|label| {
+                !label.axis
+                    && (p.0 - label.position.0).hypot(p.1 - label.position.1)
+                        < self.number_size + 9.0 - PLACEMENT_EPS
+            })
+            .count();
+        conflicts += self
+            .bodies
+            .iter()
+            .map(|body| {
+                usize::from(if body.degrees {
+                    (p.0 - body.glyph.0).hypot(p.1 - body.glyph.1)
+                        < self.number_size + 50.0 * theme.planet_scale + 2.0 - PLACEMENT_EPS
+                } else {
+                    point_box_distance(p, &body.glyph_footprint(theme))
+                        < self.number_size + 1.0 - PLACEMENT_EPS
+                }) + usize::from(body.pointer_distance(p) < self.number_size + 4.0 - PLACEMENT_EPS)
+                    + usize::from(body.label.is_some_and(|(x, y)| {
+                        (p.0 - x).hypot(p.1 - y) < self.number_size + 13.0 - PLACEMENT_EPS
+                    }))
+                    + usize::from(
+                        body.degrees
+                            && body.retrograde.is_some_and(|(x, y)| {
+                                (p.0 - x).hypot(p.1 - y) < self.number_size + 6.0 - PLACEMENT_EPS
+                            }),
+                    )
+            })
+            .sum::<usize>();
+        conflicts
     }
+
+    fn number_fits(&self, angle: f64, theme: &Theme) -> bool {
+        self.number_conflicts(angle, theme) == 0
+    }
+
+    fn place_house_labels(&mut self, wheel: &WheelLayout, theme: &Theme) {
+        let Some(houses) = &mut self.houses else {
+            return;
+        };
+        let labels = std::mem::take(&mut houses.labels);
+        for mut label in labels {
+            if !label.axis {
+                // Keep the sector midpoint and vary only the radial inset.
+                let fits = [10., 8., 12., 16.].into_iter().any(|inset| {
+                    let (x, y) = wheel.point(self.inner + inset, label.longitude);
+                    label.position = (x, y + 3.);
+                    !self.house_label_conflicts(&label, theme)
+                });
+                if !fits {
+                    continue;
+                }
+            }
+            self.houses.as_mut().unwrap().labels.push(label);
+        }
+    }
+
+    fn body_boxes(&self, theme: &Theme) -> Vec<(usize, TextBox)> {
+        self.bodies
+            .iter()
+            .enumerate()
+            .flat_map(|(index, body)| {
+                body.label
+                    .map(|at| text_box(at, theme.label_length, theme.label_size))
+                    .into_iter()
+                    .chain(
+                        body.retrograde
+                            .filter(|_| body.degrees)
+                            .map(|at| text_box(at, 8.0, theme.label_size)),
+                    )
+                    .map(move |bounds| (index, bounds))
+            })
+            .collect()
+    }
+
+    fn house_label_conflicts(&self, label: &houses::Label, theme: &Theme) -> bool {
+        let houses = self.houses.as_ref().expect("house label");
+        let width = label.name.chars().count() as f64 * 7.0
+            + if label.degree.is_some() { 10.0 } else { 0.0 };
+        let own = text_box(label.position, width, 10.0);
+        if !ring_contains_text(own, self.inner, self.outer)
+            || houses
+                .lines
+                .iter()
+                .any(|line| segment_box_distance(line.segment, &own) < 1.0 - PLACEMENT_EPS)
+            || self
+                .body_boxes(theme)
+                .iter()
+                .any(|(_, other)| boxes_overlap(&own, other))
+        {
+            return true;
+        }
+        if houses.labels.iter().any(|other| {
+            other.name != label.name
+                && !other.axis
+                && boxes_overlap(
+                    &own,
+                    &text_box(
+                        other.position,
+                        other.name.chars().count() as f64 * 7.0,
+                        10.0,
+                    ),
+                )
+        }) {
+            return true;
+        }
+        self.bodies.iter().any(|body| {
+            boxes_overlap(&body.glyph_footprint(theme), &own)
+                || body
+                    .pointer_segments()
+                    .any(|line| segment_box_distance(line, &own) < 1.0 - PLACEMENT_EPS)
+        })
+    }
+}
+
+type TextBox = (Point, Point);
+
+fn text_box((x, y): Point, width: f64, height: f64) -> TextBox {
+    ((x - width / 2.0, y - height), (x + width / 2.0, y + 2.0))
+}
+
+fn boxes_overlap(a: &TextBox, b: &TextBox) -> bool {
+    a.0 .0 < b.1 .0 - PLACEMENT_EPS
+        && a.1 .0 > b.0 .0 + PLACEMENT_EPS
+        && a.0 .1 < b.1 .1 - PLACEMENT_EPS
+        && a.1 .1 > b.0 .1 + PLACEMENT_EPS
+}
+
+fn point_box_distance((x, y): Point, ((left, top), (right, bottom)): &TextBox) -> f64 {
+    let nearest_x = x.clamp(*left, *right);
+    let nearest_y = y.clamp(*top, *bottom);
+    (x - nearest_x).hypot(y - nearest_y)
+}
+
+fn ring_contains_text(((left, top), (right, bottom)): TextBox, inner: f64, outer: f64) -> bool {
+    [(left, top), (left, bottom), (right, top), (right, bottom)]
+        .into_iter()
+        .all(|(x, y)| {
+            let radius = (x - CENTER).hypot(y - CENTER);
+            radius >= inner - PLACEMENT_EPS && radius <= outer + PLACEMENT_EPS
+        })
+}
+
+fn compact_retrograde(glyph: Point, inner: f64, outer: f64, theme: &Theme) -> Option<Point> {
+    let half = 50.0 * theme.planet_scale;
+    [
+        (glyph.0 + half + 6.0, glyph.1 + half + 2.0),
+        (glyph.0 - half - 6.0, glyph.1 + half + 2.0),
+        (glyph.0 + half + 6.0, glyph.1 - half - 4.0),
+        (glyph.0 - half - 6.0, glyph.1 - half - 4.0),
+    ]
+    .into_iter()
+    .find(|&candidate| ring_contains_text(text_box(candidate, 8.0, theme.label_size), inner, outer))
 }
 
 fn distance_to_segment((x, y): Point, ((a, b), (c, d)): Segment) -> f64 {
@@ -299,7 +956,7 @@ fn distance_to_segment((x, y): Point, ((a, b), (c, d)): Segment) -> f64 {
     (x - a - t * dx).hypot(y - b - t * dy)
 }
 
-fn place_ring_numbers(rings: &mut [Ring]) {
+fn place_ring_numbers(rings: &mut [Ring], theme: &Theme) {
     // Search from screen noon, independent of the chart orientation.
     let directions = || {
         (0_i32..1440).map(|i| {
@@ -307,11 +964,65 @@ fn place_ring_numbers(rings: &mut [Ring]) {
             270. + f64::from(if i % 2 == 1 { -step } else { step }) / 4.
         })
     };
-    let shared = directions().find(|&angle| rings.iter().all(|r| r.number_fits(angle)));
+    // Prefer a shared column with breathing room on both sides of each stroke.
+    let shared = directions()
+        .find(|&angle| {
+            rings.iter().all(|r| {
+                r.houses.iter().flat_map(|h| &h.lines).all(|line| {
+                    distance_to_segment(r.number_at(angle), line.segment)
+                        > r.number_size + 6. + PLACEMENT_EPS
+                }) && r.number_fits(angle, theme)
+            })
+        })
+        .or_else(|| directions().find(|&angle| rings.iter().all(|r| r.number_fits(angle, theme))));
     for ring in rings {
-        let angle = shared
-            .or_else(|| directions().find(|&a| ring.number_fits(a)))
-            .unwrap_or(270.);
+        let mut angle = shared
+            .or_else(|| directions().find(|&a| ring.number_fits(a, theme)))
+            .or_else(|| directions().min_by_key(|&angle| ring.number_conflicts(angle, theme)))
+            .expect("at least one ring-number direction");
+        if ring.number_conflicts(angle, theme) > 0 {
+            let mut best = (
+                ring.number_conflicts(angle, theme),
+                angle,
+                ring.number_radius,
+            );
+            for fraction in [0.35, 0.65, 0.45] {
+                ring.number_radius = ring.inner + (ring.outer - ring.inner) * fraction;
+                for candidate in directions() {
+                    let score = ring.number_conflicts(candidate, theme);
+                    if score < best.0 {
+                        best = (score, candidate, ring.number_radius);
+                    }
+                    if score == 0 {
+                        break;
+                    }
+                }
+                if best.0 == 0 {
+                    break;
+                }
+            }
+            angle = best.1;
+            ring.number_radius = best.2;
+        }
+        for _ in 0..12 {
+            if ring.number_conflicts(angle, theme) == 0 {
+                break;
+            }
+            let badge = ring.number_at(angle);
+            if let Some(houses) = &mut ring.houses {
+                houses.labels.retain(|label| {
+                    label.axis
+                        || (badge.0 - label.position.0).hypot(badge.1 - label.position.1)
+                            >= ring.number_size + 9.0 - PLACEMENT_EPS
+                });
+            }
+            angle = directions()
+                .find(|&candidate| ring.number_fits(candidate, theme))
+                .or_else(|| {
+                    directions().min_by_key(|&candidate| ring.number_conflicts(candidate, theme))
+                })
+                .expect("at least one ring-number direction");
+        }
         ring.badge = ring.number_at(angle);
     }
 }
@@ -408,6 +1119,7 @@ fn aspects(
             &placed,
             rings.iter().filter_map(|r| r.houses.as_ref()),
             theme,
+            rings.len() > 1,
         );
         placed.push(glyph);
         items.push(AspectLayout::Chord {
@@ -417,7 +1129,7 @@ fn aspects(
             glyph,
         });
     }
-    if rings.len() > 1 {
+    if rings.len() > 1 && chart.settings.aspect_numbers.unwrap_or(false) {
         let dots: Vec<_> = ends
             .iter()
             .map(|e| layout.point(layout.aspect, e.0))
@@ -557,6 +1269,7 @@ fn aspect_position<'a>(
     placed: &[Point],
     houses: impl IntoIterator<Item = &'a HouseLayout>,
     theme: &Theme,
+    dense: bool,
 ) -> Point {
     let mid = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
     let (dx, dy) = (from.0 - mid.0, from.1 - mid.1);
@@ -588,6 +1301,7 @@ fn aspect_position<'a>(
         }
     }
     // Merge only strict overlaps. A shared boundary is a legal tangent.
+    let fallback_intervals = intervals.clone();
     intervals.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut merged: Vec<(f64, f64)> = Vec::new();
     for (lo, hi) in intervals {
@@ -599,14 +1313,84 @@ fn aspect_position<'a>(
         }
         merged.push((lo, hi));
     }
-    let Some((left, right)) = merged.into_iter().find(|&(lo, hi)| lo < -EPS && hi > EPS) else {
-        return mid;
-    };
-    let offset = if right <= -left + EPS { right } else { left };
-    if offset.abs() > limit + EPS {
-        return mid;
+    if !dense {
+        let Some((left, right)) = merged
+            .iter()
+            .copied()
+            .find(|&(lo, hi)| lo < -EPS && hi > EPS)
+        else {
+            return mid;
+        };
+        let offset = if right <= -left + EPS { right } else { left };
+        if offset.abs() > limit + EPS {
+            return mid;
+        }
+        return (mid.0 + offset * ux, mid.1 + offset * uy);
     }
+    let mut best: Option<f64> = None;
+    let mut consider = |from: f64, to: f64| {
+        let candidate = 0.0_f64.clamp(from, to);
+        let replace = best.is_none_or(|current| {
+            candidate.abs() < current.abs() - EPS
+                || ((candidate.abs() - current.abs()).abs() <= EPS && candidate > current)
+        });
+        if replace {
+            best = Some(candidate);
+        }
+    };
+    let mut cursor = -limit;
+    for (lo, hi) in merged {
+        if hi < -limit || lo > limit {
+            continue;
+        }
+        let lo = lo.max(-limit);
+        let hi = hi.min(limit);
+        if cursor <= lo {
+            consider(cursor, lo);
+        }
+        cursor = cursor.max(hi);
+    }
+    if cursor <= limit {
+        consider(cursor, limit);
+    }
+    let offset = best.unwrap_or_else(|| least_aspect_overlap(limit, &fallback_intervals));
     (mid.0 + offset * ux, mid.1 + offset * uy)
+}
+
+fn least_aspect_overlap(limit: f64, intervals: &[(f64, f64)]) -> f64 {
+    let mut candidates = vec![0.0, -limit, limit];
+    for &(lo, hi) in intervals {
+        if hi < -limit || lo > limit {
+            continue;
+        }
+        let lo = lo.max(-limit);
+        let hi = hi.min(limit);
+        candidates.extend([lo, (lo + hi) / 2.0, hi]);
+    }
+    let mut best: Option<(usize, f64, f64)> = None;
+    for candidate in candidates {
+        let mut count = 0;
+        let mut depth = 0.0;
+        for &(lo, hi) in intervals {
+            if candidate > lo + EPS && candidate < hi - EPS {
+                count += 1;
+                depth += (candidate - lo).min(hi - candidate);
+            }
+        }
+        let replace = best.is_none_or(|(best_count, best_depth, current)| {
+            count < best_count
+                || (count == best_count
+                    && (depth < best_depth - EPS
+                        || ((depth - best_depth).abs() <= EPS
+                            && (candidate.abs() < current.abs() - EPS
+                                || ((candidate.abs() - current.abs()).abs() <= EPS
+                                    && candidate > current)))))
+        });
+        if replace {
+            best = Some((count, depth, candidate));
+        }
+    }
+    best.map_or(0.0, |(_, _, candidate)| candidate)
 }
 
 #[cfg(test)]
@@ -644,15 +1428,23 @@ mod tests {
 
     #[test]
     fn nearest_clear_gap_prefers_first_endpoint_and_allows_tangency() {
-        let place =
-            |points: &[Point]| aspect_position((-90., 0.), (90., 0.), points, None, &NEOREGUL_GOLD);
+        let place = |points: &[Point]| {
+            aspect_position((-90., 0.), (90., 0.), points, None, &NEOREGUL_GOLD, false)
+        };
         assert_eq!(place(&[(0., 0.)]), (-20., 0.));
         assert_eq!(place(&[(0., 0.), (-30., 0.)]), (20., 0.));
         assert_eq!(place(&[(0., 0.), (-40., 0.)]), (-20., 0.));
         assert_eq!(place(&[(0., 20.)]), (0., 0.));
         assert_eq!(place(&[(5., 12.)]), (-11., 0.));
         assert_eq!(
-            aspect_position((-32., 0.), (32., 0.), &[(0., 0.)], None, &NEOREGUL_GOLD),
+            aspect_position(
+                (-32., 0.),
+                (32., 0.),
+                &[(0., 0.)],
+                None,
+                &NEOREGUL_GOLD,
+                false
+            ),
             (0., 0.)
         );
     }
@@ -693,6 +1485,7 @@ mod tests {
                 &[],
                 l.rings[0].houses.as_ref(),
                 &NEOREGUL_GOLD,
+                false,
             )
         };
         // The base is at x=-14, the tip at -29. Test both flat and round ends.
@@ -774,7 +1567,6 @@ mod tests {
             .iter()
             .map(|ring| {
                 let houses = ring.houses.as_ref().unwrap();
-                assert_eq!(houses.lines.len(), houses.labels.len());
                 houses.labels.iter().map(|label| label.name).collect()
             })
             .collect()
@@ -791,7 +1583,13 @@ mod tests {
         let single = parse(&format!("chart\n{body}")).unwrap();
         assert_eq!(house_names(&single), [AXES_REPLACE_CUSPS]);
         let double = parse(&format!("chart as A\n{body}end\nchart as B\n{body}end")).unwrap();
-        assert_eq!(house_names(&double), [AXES_REPLACE_CUSPS; 2]);
+        assert_eq!(
+            house_names(&double),
+            [[
+                "Asc", "Dsc", "MC", "IC", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX",
+                "X", "XI", "XII",
+            ]; 2]
+        );
     }
 
     #[test]
@@ -924,6 +1722,186 @@ mod tests {
                 .point(180.0, bodies[9].placement.longitude.degrees())
         );
     }
+
+    #[test]
+    fn retrograde_stays_two_units_from_glyph_and_inside_ring_at_every_degree() {
+        for density in [Density::Dense, Density::Compact] {
+            let mut theme = NEOREGUL_GOLD;
+            theme.planet_scale = if density == Density::Compact {
+                0.13
+            } else {
+                0.20
+            };
+            for degree in 0..360 {
+                let source = format!(
+                    "chart as A\nSUN {degree} R\nend\nchart as B\nSUN {} R\nend",
+                    (degree + 90) % 360
+                );
+                let chart = parse(&source).unwrap();
+                let result = layout(&chart, &theme);
+                for ring in result.rings {
+                    for body in ring.bodies {
+                        let Some(retrograde) = body.retrograde else {
+                            continue;
+                        };
+                        let bounds = text_box(retrograde, 8.0, theme.label_size);
+                        assert!(ring_contains_text(
+                            bounds,
+                            ring.inner + 1.0,
+                            ring.track_outer - 1.0,
+                        ));
+                        let ((glyph_left, _), (glyph_right, _)) =
+                            body_box(body.placement.body, body.glyph, &theme);
+                        let gap = (bounds.0 .0 - glyph_right)
+                            .max(glyph_left - bounds.1 .0)
+                            .max(0.0);
+                        assert!((gap - 2.0).abs() < 1e-8);
+                        assert_eq!(
+                            point_box_distance(retrograde, &body.glyph_footprint(&theme)),
+                            0.0
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn retrograde_without_degrees_shares_the_planet_footprint() {
+        let chart = parse("chart as A\nSUN 0 R\nend\nchart as B\nSUN 90 R\nend").unwrap();
+        let result = layout(&chart, &NEOREGUL_GOLD);
+        for ring in result.rings {
+            for body in ring.bodies {
+                assert!(!body.degrees);
+                assert!(body.label.is_none());
+                let retrograde = body.retrograde.unwrap();
+                assert!(ring_contains_text(
+                    text_box(retrograde, 8.0, NEOREGUL_GOLD.label_size),
+                    ring.inner + 1.0,
+                    ring.track_outer - 1.0,
+                ));
+                assert_eq!(
+                    point_box_distance(retrograde, &body.glyph_footprint(&NEOREGUL_GOLD)),
+                    0.0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn axis_placement_is_stable_at_tangencies() {
+        let profile = Profile::new(Density::Dense);
+        let wheel = WheelLayout::DEFAULT;
+        // At zero degrees the left edge is exactly on the canvas margin.
+        let (_, ((left, top), (right, bottom))) = axis_bounds(&wheel, profile.axis_label, 0.);
+        for delta in [-1e-9, 0., 1e-9] {
+            let ticks = [((right + 2. + delta, top), (right + 2. + delta, bottom))];
+            let fixed = [((left, bottom + delta), (right, bottom + 20.))];
+            let boxes = [((left, top - 20.), (right, top + delta))];
+            let context = AxisContext {
+                wheel: &wheel,
+                profile,
+                ticks: &ticks,
+                fixed: &fixed,
+            };
+            let shifted = ((left + delta, top), (right + delta, bottom));
+            assert_eq!(
+                axis_score(profile, shifted, boxes.len(), &boxes, &ticks, &fixed),
+                0
+            );
+            assert_eq!(
+                search_axis_label(0., delta, 360., &boxes, &context),
+                (0, 0., 0., profile.axis_label)
+            );
+            let band_edge = CENTER - profile.band_outer - 1. + delta;
+            let bounds = ((band_edge - 28., top), (band_edge, bottom));
+            assert_eq!(axis_score(profile, bounds, 0, &[], &[], &[]), 0);
+        }
+        let inside_band = ((left + 2., top), (right + 2., bottom));
+        assert_eq!(axis_score(profile, inside_band, 0, &[], &[], &[]), 1);
+    }
+
+    #[test]
+    fn single_density_house_labels_fit_lines_markers_band_and_canvas() {
+        for density in [Density::Dense, Density::Compact] {
+            let (name, profile) = match density {
+                Density::Dense => ("dense", Profile::new(density)),
+                Density::Compact => ("compact", Profile::new(density)),
+            };
+            // Match the keyword independently of the checkout's line endings.
+            let source = include_str!("../../../examples/houses.nrchart").replacen(
+                "settings",
+                &format!("settings\ndensity {name}\nlegend off"),
+                1,
+            );
+            let chart = parse(&source).unwrap();
+            assert_eq!(chart.settings.density, Some(density));
+            assert_eq!(chart.settings.legend, Some(false));
+            let result = layout(&chart, &NEOREGUL_GOLD);
+            let houses = result.rings[0].houses.as_ref().unwrap();
+            assert_eq!(houses.labels.len(), 12);
+            assert!(houses.lines[0].segment.0 == result.center);
+            let ticks: Vec<_> = houses.lines.iter().map(|line| line.segment).collect();
+            let fixed: Vec<_> = houses
+                .lines
+                .iter()
+                .filter_map(|line| line.marker.as_ref())
+                .map(|marker| match *marker {
+                    AxisMarker::Arrow { tip, base: (a, b) } => (
+                        (tip.0.min(a.0).min(b.0) - 1.0, tip.1.min(a.1).min(b.1) - 1.0),
+                        (tip.0.max(a.0).max(b.0) + 1.0, tip.1.max(a.1).max(b.1) + 1.0),
+                    ),
+                    AxisMarker::Circle { center, radius } => (
+                        (center.0 - radius - 1.0, center.1 - radius - 1.0),
+                        (center.0 + radius + 1.0, center.1 + radius + 1.0),
+                    ),
+                })
+                .collect();
+            let boxes: Vec<_> = houses
+                .labels
+                .iter()
+                .map(|label| text_box(label.position, 28.0, 18.0))
+                .collect();
+            for (index, label) in houses.labels.iter().enumerate() {
+                assert_eq!(
+                    axis_score(profile, boxes[index], index, &boxes, &ticks, &fixed),
+                    0,
+                    "{name} {}",
+                    label.name,
+                );
+            }
+            assert!(result.rings[0]
+                .bodies
+                .iter()
+                .all(|body| body.pointer_path.is_empty()));
+            let expected_aspect = if density == Density::Compact {
+                137.0
+            } else {
+                213.0
+            };
+            assert_eq!(result.wheel.aspect, expected_aspect);
+            let mut saw_retrograde = false;
+            let radius = |p: Point| (p.0 - CENTER).hypot(p.1 - CENTER);
+            for body in &result.rings[0].bodies {
+                let glyph_radius = radius(body.glyph);
+                let label_radius = radius(body.label.unwrap());
+                assert!(glyph_radius > label_radius);
+                let glyph_extent = if density == Density::Compact {
+                    6.5
+                } else {
+                    10.0
+                };
+                assert!(glyph_radius + glyph_extent < result.wheel.band_inner - TICK_LENGTH_10_DEG);
+                if let Some(retrograde) = body.retrograde {
+                    saw_retrograde = true;
+                    let retrograde_radius = radius(retrograde);
+                    assert!(retrograde_radius > expected_aspect);
+                    assert!(retrograde_radius < label_radius);
+                }
+            }
+            assert!(saw_retrograde);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -956,7 +1934,7 @@ mod several_charts {
     #[test]
     fn crowded_numbers_stay_local_and_clear_in_every_theme() {
         for count in 2..=4 {
-            let mut source = String::new();
+            let mut source = String::from("settings\naspect-numbers on\ndegrees on\nend\n");
             for id in ["A", "B", "C", "D"].iter().take(count) {
                 source.push_str(&format!(
                     "chart as {id}\nSUN 356\nMER 359\nVEN 1\nMAR 3\nLUN 6\nJUP 180\nend\n"
@@ -999,8 +1977,9 @@ mod several_charts {
     fn shared_longitude_labels_both_chords_or_neither() {
         for count in 2..=4 {
             for (end, expected) in [(120, 2), (92, 0)] {
-                let mut source =
-                    format!("chart as A\nSUN 0\nMAR 90\nend\nchart as B\nSUN 0\nMAR {end}\nend\n");
+                let mut source = format!(
+                    "settings\naspect-numbers on\nend\nchart as A\nSUN 0\nMAR 90\nend\nchart as B\nSUN 0\nMAR {end}\nend\n"
+                );
                 for id in ["C", "D"].iter().take(count - 2) {
                     source.push_str(&format!("chart as {id}\nSUN 30\nend\n"));
                 }
@@ -1011,7 +1990,7 @@ mod several_charts {
                     let result = layout(&chart, theme);
                     let labels = &result.line_numbers;
                     assert_eq!(labels.len(), expected);
-                    let start = result.wheel.point(160., 0.);
+                    let start = result.wheel.point(result.wheel.aspect, 0.);
                     for i in 0..2 {
                         assert!(result
                             .badges
@@ -1021,7 +2000,7 @@ mod several_charts {
                     for (i, &(p, ring)) in labels.iter().enumerate() {
                         assert_eq!(ring, i);
                         assert!((distance(p, start) - [32., 48.][i]).abs() < 1e-8);
-                        let to = result.wheel.point(160., [90., 120.][i]);
+                        let to = result.wheel.point(result.wheel.aspect, [90., 120.][i]);
                         assert!(distance_to_segment(p, (start, to)) < 1e-8);
                         assert!(labels[..i]
                             .iter()
@@ -1042,8 +2021,9 @@ mod several_charts {
                         }
                     }
                     if expected == 2 {
-                        let svg = crate::render(&format!("settings\ntheme {name}\nend\n{source}"))
-                            .unwrap();
+                        let themed =
+                            source.replacen("settings\n", &format!("settings\ntheme {name}\n"), 1);
+                        let svg = crate::render(&themed).unwrap();
                         assert_eq!(
                             svg.matches(&format!(r#"r="6.5" fill="{}""#, theme.glyph_gap))
                                 .count(),
@@ -1067,13 +2047,395 @@ mod several_charts {
 
     #[test]
     fn distinct_conjunctions_with_one_midpoint_keep_both_dots() {
-        let chart = parse("chart as A\nSUN 359\nMAR 1\nend\nchart as B\nSUN 358\nMAR 2\nend\naspects A\nSUN -0- MAR\nend\naspects B\nSUN -0- MAR\nend").unwrap();
+        let chart = parse("settings\naspect-numbers on\nend\nchart as A\nSUN 359\nMAR 1\nend\nchart as B\nSUN 358\nMAR 2\nend\naspects A\nSUN -0- MAR\nend\naspects B\nSUN -0- MAR\nend").unwrap();
         let result = layout(&chart, &crate::theme::NEOREGUL_GOLD);
         assert_eq!(result.aspects.unwrap().len(), 2);
         assert_eq!(
             result.badges.iter().map(|b| b.1).collect::<Vec<_>>(),
             [0, 1]
         );
+    }
+
+    #[test]
+    fn axes_stay_in_their_ring_and_labels_clear_the_band_and_canvas() {
+        for density in [Density::Dense, Density::Compact] {
+            for count in [2, 4] {
+                let name = match density {
+                    Density::Dense => "dense",
+                    Density::Compact => "compact",
+                };
+                let mut source = format!("settings\ndensity {name}\nlegend off\nend\n");
+                for (chart, id) in ["A", "B", "C", "D"].into_iter().take(count).enumerate() {
+                    let base = chart * 37;
+                    source.push_str(&format!(
+                        "chart as {id}\nH1 {}\nH2 {}\nH3 {}\nH4 {}\nH5 {}\nH6 {}\nASC {}\nMC {}\nSUN 15\nend\n",
+                        base,
+                        base + 30,
+                        base + 60,
+                        base + 90,
+                        base + 120,
+                        base + 150,
+                        base + 3,
+                        base + 93,
+                    ));
+                }
+                let chart = parse(&source).unwrap();
+                let result = layout(&chart, &crate::theme::NEOREGUL_GOLD);
+                let profile = Profile::new(density);
+                let compact = density == Density::Compact;
+                let (width, height, margin) = if compact {
+                    (28.0, 18.0, 4.0)
+                } else {
+                    (28.0, 18.0, 8.0)
+                };
+                let left = CENTER - profile.side / 2.0 + margin;
+                let right = CENTER + profile.side / 2.0 - margin;
+                let mut labels = Vec::new();
+                for ring in &result.rings {
+                    let houses = ring.houses.as_ref().unwrap();
+                    for line in &houses.lines {
+                        if !matches!(line.stroke, Stroke::Asc | Stroke::Mc) {
+                            continue;
+                        }
+                        assert!(!matches!(line.marker, Some(AxisMarker::Circle { .. })));
+                        for endpoint in [line.segment.0, line.segment.1] {
+                            let radius = distance(endpoint, result.center);
+                            assert!(radius >= ring.inner - 1e-8 && radius <= ring.outer + 1e-8);
+                        }
+                        let extension = line.extension.unwrap();
+                        let mut radii = [
+                            distance(extension.0, result.center),
+                            distance(extension.1, result.center),
+                        ];
+                        radii.sort_by(f64::total_cmp);
+                        assert!((radii[0] - (profile.band_outer + 2.0)).abs() < 1e-8);
+                        assert!((radii[1] - (profile.band_outer + 8.0)).abs() < 1e-8);
+                    }
+                    for label in houses.labels.iter().filter(|label| label.axis) {
+                        let bounds = text_box(label.position, width, height);
+                        assert!(bounds.0 .0 >= left && bounds.1 .0 <= right);
+                        assert!(bounds.0 .1 >= left && bounds.1 .1 <= right);
+                        assert!(
+                            point_box_distance(result.center, &bounds) >= profile.band_outer + 1.0,
+                            "{name} {} at {:?}: distance {}, bounds {:?}",
+                            label.name,
+                            label.position,
+                            point_box_distance(result.center, &bounds),
+                            bounds,
+                        );
+                        assert!(
+                            labels.iter().all(|other| !boxes_overlap(&bounds, other)),
+                            "{name} {} at {:?}: bounds {:?}; previous {:?}",
+                            label.name,
+                            label.position,
+                            bounds,
+                            labels,
+                        );
+                        labels.push(bounds);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn axis_labels_preserve_circular_tick_order() {
+        for density in [Density::Dense, Density::Compact] {
+            let name = if density == Density::Compact {
+                "compact"
+            } else {
+                "dense"
+            };
+            let mut source = format!("settings\ndensity {name}\nlegend off\nend\n");
+            for chart in 0..4 {
+                let base = chart * 10;
+                source.push_str(&format!(
+                    "chart as {}\nASC {}\nMC {}\nend\n",
+                    ["A", "B", "C", "D"][chart],
+                    base + 10,
+                    base + 100,
+                ));
+            }
+            let chart = parse(&source).unwrap();
+            let result = layout(&chart, &crate::theme::NEOREGUL_GOLD);
+            let mut entries = Vec::new();
+            for (ring, wheel) in result.rings.iter().enumerate() {
+                let base = ring * 10;
+                for label in wheel
+                    .houses
+                    .iter()
+                    .flat_map(|houses| &houses.labels)
+                    .filter(|label| label.axis)
+                {
+                    let offset = match label.name {
+                        "Asc" => 10,
+                        "Dsc" => 190,
+                        "MC" => 100,
+                        "IC" => 280,
+                        _ => panic!("axis label"),
+                    };
+                    entries.push((base + offset, ring, label.name, label.longitude));
+                }
+            }
+            entries.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(b.2)));
+            let mut largest_gap = 0;
+            let mut start = 0;
+            for index in 0..entries.len() {
+                let next = if index + 1 == entries.len() {
+                    entries[0].0 + 360
+                } else {
+                    entries[index + 1].0
+                };
+                let gap = next - entries[index].0;
+                if gap > largest_gap {
+                    largest_gap = gap;
+                    start = (index + 1) % entries.len();
+                }
+            }
+            entries.rotate_left(start);
+            let mut turn = 0;
+            let mut previous_exact = None;
+            let mut previous_display = None;
+            for (exact, _, name, display) in entries {
+                if previous_exact.is_some_and(|previous| exact < previous) {
+                    turn += 360;
+                }
+                let display = display + f64::from(turn);
+                if let Some(previous) = previous_display {
+                    assert!(display + EPS >= previous, "{name} {name} is out of order");
+                }
+                previous_exact = Some(exact);
+                previous_display = Some(display);
+            }
+        }
+    }
+
+    #[test]
+    fn isolated_axes_stay_near_their_ticks_at_every_degree() {
+        for density in [Density::Dense, Density::Compact] {
+            let profile = Profile::new(density);
+            let name = if density == Density::Compact {
+                "compact"
+            } else {
+                "dense"
+            };
+            for degree in 0..360 {
+                let source = format!(
+                    "settings\ndensity {name}\nlegend off\nend\nchart as A\nASC {degree}\nend"
+                );
+                let chart = parse(&source).unwrap();
+                let result = layout(&chart, &crate::theme::NEOREGUL_GOLD);
+                let houses = result.rings[0].houses.as_ref().unwrap();
+                let ticks: Vec<_> = houses
+                    .lines
+                    .iter()
+                    .filter_map(|line| line.extension)
+                    .collect();
+                let fixed: Vec<_> = houses
+                    .lines
+                    .iter()
+                    .filter_map(|line| line.marker.as_ref())
+                    .map(|marker| {
+                        let AxisMarker::Arrow { tip, base: (a, b) } = *marker else {
+                            panic!("Asc arrow")
+                        };
+                        (
+                            (tip.0.min(a.0).min(b.0) - 1.0, tip.1.min(a.1).min(b.1) - 1.0),
+                            (tip.0.max(a.0).max(b.0) + 1.0, tip.1.max(a.1).max(b.1) + 1.0),
+                        )
+                    })
+                    .collect();
+                let boxes: Vec<_> = houses
+                    .labels
+                    .iter()
+                    .map(|label| text_box(label.position, 28.0, 18.0))
+                    .collect();
+                for (index, label) in houses.labels.iter().enumerate() {
+                    let expected = if label.name == "Asc" {
+                        f64::from(degree)
+                    } else {
+                        f64::from(degree) + 180.0
+                    };
+                    let difference = (label.longitude - expected).abs().rem_euclid(360.0);
+                    let difference = difference.min(360.0 - difference);
+                    assert!(difference <= 12.0, "{name} {degree}: {difference}");
+                    assert_eq!(
+                        axis_score(profile, boxes[index], index, &boxes, &ticks, &fixed),
+                        0,
+                        "{name} {degree} {}",
+                        label.name
+                    );
+                    if difference.to_radians() * profile.axis_label > 28.0 {
+                        assert!(label.leader.is_some());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pointers_stay_inside_and_ring_numbers_find_free_positions() {
+        for density in [Density::Dense, Density::Compact] {
+            let mut theme = crate::theme::NEOREGUL_GOLD;
+            theme.planet_scale = if density == Density::Compact {
+                0.13
+            } else {
+                0.15
+            };
+            let name = if density == Density::Compact {
+                "compact"
+            } else {
+                "dense"
+            };
+            let mut source = format!("settings\ndensity {name}\nlegend off\nend\n");
+            for id in ["A", "B", "C", "D"] {
+                source.push_str(&format!(
+                    "chart as {id}\nH1 0\nH2 30\nH3 60\nH4 90\nH5 120\nH6 150\nSUN 0\nLUN 2\nMER 4\nVEN 6\nMAR 8\nJUP 10\nSAT 12\nURA 14\nNEP 16\nPLU 18\nNOD 20\nSND 22\nend\n"
+                ));
+            }
+            let chart = parse(&source).unwrap();
+            let result = layout(&chart, &theme);
+            for ring in result.rings {
+                let angle = (ring.badge.1 - CENTER)
+                    .atan2(CENTER - ring.badge.0)
+                    .to_degrees()
+                    .rem_euclid(360.0);
+                let nearest_pointer = ring
+                    .bodies
+                    .iter()
+                    .map(|body| body.pointer_distance(ring.badge))
+                    .fold(f64::INFINITY, f64::min);
+                let nearest_house = ring
+                    .houses
+                    .iter()
+                    .flat_map(|houses| &houses.lines)
+                    .map(|line| distance_to_segment(ring.badge, line.segment))
+                    .fold(f64::INFINITY, f64::min);
+                let nearest_glyph = ring
+                    .bodies
+                    .iter()
+                    .map(|body| point_box_distance(ring.badge, &body.glyph_footprint(&theme)))
+                    .fold(f64::INFINITY, f64::min);
+                let mut best = (usize::MAX, 0.0);
+                for step in 0..1440 {
+                    let offset = ((step + 1) / 2) as f64 / 4.0;
+                    let candidate = 270.0 + if step % 2 == 1 { -offset } else { offset };
+                    let score = ring.number_conflicts(candidate, &theme);
+                    if score < best.0 {
+                        best = (score, candidate);
+                    }
+                }
+                assert_eq!(
+                    ring.number_conflicts(angle, &theme),
+                    0,
+                    "{name} ring angle {angle}: pointer {nearest_pointer}, house {nearest_house}, glyph {nearest_glyph}; best {best:?}"
+                );
+                for body in ring.bodies.into_iter().filter(|b| b.draw_pointer) {
+                    let mut previous = body.exact;
+                    for next in body
+                        .pointer_path
+                        .iter()
+                        .copied()
+                        .chain(std::iter::once(body.pointer_end))
+                    {
+                        for step in 0..=50 {
+                            let t = f64::from(step) / 50.0;
+                            let p = (
+                                previous.0 + (next.0 - previous.0) * t,
+                                previous.1 + (next.1 - previous.1) * t,
+                            );
+                            let radius = distance(p, result.center);
+                            assert!(
+                                radius >= ring.inner && radius <= ring.outer + EPS,
+                                "{name} pointer radius {} outside {}..{}: p {:?}",
+                                radius,
+                                ring.inner,
+                                ring.outer,
+                                p,
+                            );
+                        }
+                        previous = next;
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn compact_four_planets_clear_ring_badges_and_axis_markers() {
+        let source = include_str!("../../../spec/conformance/v0.5/valid/four.nrchart").replacen(
+            "settings\n",
+            "settings\ndensity compact\n",
+            1,
+        );
+        let chart = parse(&source).unwrap();
+        let mut theme = *crate::theme::resolve(chart.settings.theme.as_deref()).unwrap();
+        theme.planet_scale = 0.13;
+        theme.label_size = 10.0;
+        let result = layout(&chart, &theme);
+        for ring in result.rings {
+            assert!(ring.number_fits(
+                (ring.badge.1 - CENTER)
+                    .atan2(CENTER - ring.badge.0)
+                    .to_degrees(),
+                &theme
+            ));
+            for (i, body) in ring.bodies.iter().enumerate() {
+                let bounds = body.glyph_footprint(&theme);
+                for other in &ring.bodies[..i] {
+                    assert!(!boxes_overlap(&bounds, &other.glyph_footprint(&theme)));
+                }
+                for house in ring.houses.iter().flat_map(|h| &h.lines) {
+                    match house.marker {
+                        Some(AxisMarker::Arrow { tip, base: (a, b) }) => {
+                            let arrow = (
+                                (tip.0.min(a.0).min(b.0), tip.1.min(a.1).min(b.1)),
+                                (tip.0.max(a.0).max(b.0), tip.1.max(a.1).max(b.1)),
+                            );
+                            assert!(!boxes_overlap(&bounds, &arrow));
+                        }
+                        Some(AxisMarker::Circle { .. }) => panic!("unexpected multi-ring circle"),
+                        None => {}
+                    }
+                }
+            }
+            for label in ring.houses.iter().flat_map(|h| &h.labels) {
+                assert!(label.axis || !ring.house_label_conflicts(label, &theme));
+            }
+        }
+    }
+
+    #[test]
+    fn planet_glyphs_clear_ring_boundaries_in_both_densities() {
+        for density in [Density::Dense, Density::Compact] {
+            let mut theme = crate::theme::NEOREGUL_GOLD;
+            theme.planet_scale = if density == Density::Compact {
+                0.13
+            } else {
+                0.15
+            };
+            let name = if density == Density::Compact {
+                "compact"
+            } else {
+                "dense"
+            };
+            let mut source = format!("settings\ndensity {name}\nlegend off\nend\n");
+            for id in ["A", "B", "C", "D"] {
+                source.push_str(&format!(
+                    "chart as {id}\nH1 0\nH2 30\nH3 60\nH4 90\nH5 120\nH6 150\nSUN 0\nLUN 2\nMER 4\nVEN 6\nMAR 8\nJUP 10\nSAT 12\nURA 14\nNEP 16\nPLU 18\nNOD 20\nSND 22\nend\n"
+                ));
+            }
+            let chart = parse(&source).unwrap();
+            let result = layout(&chart, &theme);
+            for ring in result.rings {
+                for body in ring.bodies {
+                    let radius = distance(body.glyph, result.center);
+                    let half = 50.0 * theme.planet_scale;
+                    assert!(radius - half > ring.inner);
+                    assert!(radius + half < ring.outer);
+                }
+            }
+        }
     }
 }
 
@@ -1099,7 +2461,7 @@ mod ring_numbers {
     #[test]
     fn crowded_rings_share_a_clear_direction_in_every_theme() {
         for count in 2..=4 {
-            let mut source = String::new();
+            let mut source = String::from("settings\naspect-numbers on\ndegrees on\nend\n");
             for id in ["A", "B", "C", "D"].iter().take(count) {
                 source.push_str(&format!("chart as {id}\nH1 0\nH2 30\nH3 60\nH4 90\nH5 120\nH6 150\nASC 263\nMC 275\nSUN 270\nLUN 90\nMER 268 R\nVEN 269\nMAR 271\nJUP 274\nSAT 272 R\nURA 260\nNEP 258\nPLU 285\nend\n"));
             }
@@ -1121,7 +2483,7 @@ mod ring_numbers {
                 for ring in &result.rings {
                     let (x, y) = ring.badge;
                     let distance = |(u, v): Point| (x - u).hypot(y - v);
-                    let radius = ring.glyph_radius + 20.;
+                    let radius = ring.number_radius;
                     assert!((distance(result.center) - radius).abs() < 1e-8);
                     let unit = ((x - CENTER) / radius, (y - CENTER) / radius);
                     let (a, b) = *direction.get_or_insert(unit);
@@ -1141,24 +2503,30 @@ mod ring_numbers {
                             None => {}
                         }
                     }
-                    assert!(houses.labels.iter().all(|l| distance(l.position) > 32.));
+                    assert!(houses.labels.iter().all(|l| distance(l.position) > 17.));
                     for body in &ring.bodies {
                         assert!(distance(body.glyph) > 24.);
-                        assert!(distance(body.label.unwrap()) > 28.);
+                        assert!(distance(body.label.unwrap()) > 21.);
                         if let Some(p) = body.retrograde {
                             assert!(distance(p) > 18.);
                         }
-                        for i in 0..=50 {
-                            let t = f64::from(i) / 50.;
-                            let q = |a, b, c| {
-                                a * (1. - t) * (1. - t) + 2. * b * t * (1. - t) + c * t * t
-                            };
-                            assert!(
-                                distance((
-                                    q(body.exact.0, body.control.0, body.pointer_end.0),
-                                    q(body.exact.1, body.control.1, body.pointer_end.1)
-                                )) > 12.
-                            );
+                        let mut previous = body.exact;
+                        for next in body
+                            .pointer_path
+                            .iter()
+                            .copied()
+                            .chain(std::iter::once(body.pointer_end))
+                        {
+                            for i in 0..=50 {
+                                let t = f64::from(i) / 50.;
+                                assert!(
+                                    distance((
+                                        previous.0 + (next.0 - previous.0) * t,
+                                        previous.1 + (next.1 - previous.1) * t
+                                    )) > ring.number_size
+                                );
+                            }
+                            previous = next;
                         }
                     }
                 }
@@ -1178,12 +2546,13 @@ mod ring_numbers {
                 let at = |r| point(CENTER, CENTER, r, f64::from(degree));
                 lines.push(houses::HouseLine {
                     segment: (at(160.), at(500.)),
+                    extension: None,
                     stroke: Stroke::Asc,
                     marker: None,
                 });
             }
         }
-        place_ring_numbers(&mut result.rings);
+        place_ring_numbers(&mut result.rings, &theme::NEOREGUL_GOLD);
         let outer = &result.rings[0];
         assert_eq!(outer.badge, outer.number_at(177.25));
         let inner = &result.rings[1];

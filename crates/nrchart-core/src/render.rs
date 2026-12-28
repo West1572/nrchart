@@ -1,17 +1,30 @@
 use std::fmt::{self, Write};
 
 use crate::glyphs::{body_fill, body_glyph, sign_glyph, ASPECT_PATHS};
-use crate::layout::{layout, AspectLayout, Layout, Ring};
+use crate::layout::{layout, AspectLayout, Layout, Point, Ring};
 use crate::theme::{self, Theme};
-use crate::{parse, validation, AspectKind, Chart, Diagnostic};
+use crate::{parse, validation, AspectKind, Chart, Density, Diagnostic};
 
 mod houses;
 
 /// Overrides for a single render.
+#[non_exhaustive]
 #[derive(Clone, Debug, Default)]
 pub struct RenderOptions {
     /// Override the document theme (default `neoregul`).
     pub theme: Option<String>,
+    /// Override the document density.
+    pub density: Option<Density>,
+}
+
+impl RenderOptions {
+    /// Creates render options with an optional theme override.
+    pub fn with_theme(theme: Option<String>) -> Self {
+        Self {
+            theme,
+            ..Self::default()
+        }
+    }
 }
 
 /// Parses and renders a standalone SVG with the default options.
@@ -25,9 +38,13 @@ pub fn render_with_options(
     options: &RenderOptions,
 ) -> Result<String, Vec<Diagnostic>> {
     let chart = parse(source)?;
+    let mut current = chart.clone();
+    if options.density.is_some() {
+        current.settings.density = options.density;
+    }
     let style = theme::resolve(options.theme.as_deref().or(chart.settings.theme.as_deref()))
         .map_err(|message| vec![Diagnostic::new(0, 0, message)])?;
-    render_styled(&chart, style)
+    render_styled(&current, style)
 }
 
 /// Renders a chart as a standalone SVG using its document theme.
@@ -116,6 +133,36 @@ fn render_styled(chart: &Chart, theme: &Theme) -> Result<String, Vec<Diagnostic>
             }
         }
     }
+    if let Err(message) = crate::model::resolved_wheel_numbers(&chart.wheels) {
+        return Err(vec![Diagnostic::new(0, 0, message)]);
+    }
+    let density = chart
+        .settings
+        .density
+        .or((chart.wheels.len() > 1).then_some(Density::Dense));
+    let mut adjusted = *theme;
+    if let Some(density) = density {
+        let compact = matches!(density, Density::Compact);
+        adjusted.sign_scale = if compact { 0.19 } else { 0.28 };
+        adjusted.planet_scale = if compact {
+            if chart.wheels.len() > 1 {
+                0.12
+            } else {
+                0.13
+            }
+        } else if chart.wheels.len() == 4 {
+            0.15
+        } else {
+            0.20
+        };
+        adjusted.aspect_scale = if compact { 0.10 } else { 0.12 };
+        adjusted.gap_radius = if compact { 6.5 } else { 8.0 };
+        adjusted.axis_stroke_width = 1.4;
+        adjusted.house_size = 10.0;
+        adjusted.index_size = 10.0;
+        adjusted.label_size = 10.0;
+    }
+    let theme = if density.is_some() { &adjusted } else { theme };
     let mut svg = String::new();
     write_chart(&mut svg, chart, &layout(chart, theme), theme)
         .expect("writing to a String cannot fail");
@@ -145,7 +192,11 @@ fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Theme) 
     let ((x, y), (w, h)) = layout.view_box;
     let (left, top, width, height) = (Number(x), Number(y), Number(w), Number(h));
     let (cw, ch) = match &chart.settings.canvas {
-        Some(canvas) => (canvas.clone(), canvas.clone()),
+        Some(canvas) => {
+            let height = canvas.parse::<f64>().expect("validated canvas") * layout.canvas.1
+                / layout.canvas.0;
+            (canvas.clone(), Number(height).to_string())
+        }
         None => (
             Number(layout.canvas.0).to_string(),
             Number(layout.canvas.1).to_string(),
@@ -161,7 +212,8 @@ fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Theme) 
         svg.push_str("</title>\n");
     }
 
-    let multi = layout.rings.len() > 1;
+    let dense = layout.density.is_some();
+    let multi_dense = dense && layout.rings.len() > 1;
     let mut groups = Vec::new();
     for (index, wheel) in chart.wheels.iter().enumerate() {
         let labels = &wheel.labels;
@@ -178,8 +230,8 @@ fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Theme) 
         }
         if !entries.is_empty() {
             let description = entries.join(", ");
-            groups.push(if multi {
-                format!("Ring {}: {description}", index + 1)
+            groups.push(if multi_dense {
+                format!("Ring {}: {description}", layout.rings[index].number)
             } else {
                 description
             });
@@ -198,27 +250,34 @@ fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Theme) 
     }
     write_wheel(svg, layout, theme)?;
 
-    for (i, ring) in layout.rings.iter().enumerate() {
-        let suffix = if multi {
-            format!("-{}", i + 1)
+    for ring in &layout.rings {
+        let suffix = if multi_dense {
+            format!("-{}", ring.number)
         } else {
             String::new()
         };
-        if multi {
+        if multi_dense {
             writeln!(
                 svg,
                 r#"<g id="ring{suffix}" stroke="{}" stroke-width="{}">"#,
-                theme.aspect_ring,
+                ring.accent,
                 Number(theme.aspect_ring_width)
             )?;
             dot(svg, layout.center, ring.outer, "none")?;
             writeln!(svg, "</g>")?;
         }
         if let Some(houses) = &ring.houses {
-            houses::write_houses(svg, houses, theme, &suffix)?;
+            houses::write_houses(
+                svg,
+                houses,
+                theme,
+                &suffix,
+                multi_dense.then_some(ring.accent),
+                dense && !multi_dense,
+            )?;
         }
         if !ring.bodies.is_empty() {
-            write_planets(svg, ring, theme, &suffix)?;
+            write_planets(svg, ring, theme, &suffix, multi_dense)?;
         }
     }
     writeln!(
@@ -235,12 +294,12 @@ fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Theme) 
         write_aspects(
             svg,
             items,
-            !multi && layout.rings[0].houses.is_some(),
+            !multi_dense && layout.rings[0].houses.is_some(),
             layout.mask_size,
             theme,
         )?;
     }
-    if multi {
+    if dense && layout.numbered {
         write_annotations(svg, layout, theme)?;
     }
     writeln!(svg, "</svg>")
@@ -249,8 +308,14 @@ fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Theme) 
 fn write_annotations(svg: &mut String, layout: &Layout, theme: &Theme) -> fmt::Result {
     writeln!(
         svg,
-        r#"<g fill="{}" font-family="{}" font-size="12" text-anchor="middle">"#,
-        theme.label, theme.font_family
+        r#"<g fill="{}" font-family="{}" font-size="{}" text-anchor="middle">"#,
+        theme.label,
+        theme.font_family,
+        if matches!(layout.density, Some(Density::Compact)) {
+            "10"
+        } else {
+            "12"
+        }
     )?;
     let badge = |svg: &mut String, (x, y): (f64, f64), i: usize| -> fmt::Result {
         dot(svg, (x - 4., y), 3., layout.rings[i].accent)?;
@@ -259,7 +324,24 @@ fn write_annotations(svg: &mut String, layout: &Layout, theme: &Theme) -> fmt::R
             r#"<text x="{}" y="{}">{}</text>"#,
             Number(x + 4.),
             Number(y + 4.),
-            i + 1
+            layout.rings[i].number
+        )
+    };
+    let ring_badge = |svg: &mut String, (x, y): Point, i: usize| -> fmt::Result {
+        let compact = matches!(layout.density, Some(Density::Compact));
+        dot(
+            svg,
+            (x, y),
+            if compact { 8.5 } else { 10.0 },
+            layout.rings[i].accent,
+        )?;
+        writeln!(
+            svg,
+            r#"<text x="{}" y="{}" fill="{}">{}</text>"#,
+            Number(x),
+            Number(y + 4.0),
+            theme.disc,
+            layout.rings[i].number
         )
     };
     for &((x, y), index) in &layout.line_numbers {
@@ -269,30 +351,33 @@ fn write_annotations(svg: &mut String, layout: &Layout, theme: &Theme) -> fmt::R
             r#"<text x="{}" y="{}">{}</text>"#,
             Number(x),
             Number(y + 4.),
-            index + 1
+            layout.rings[index].number
         )?;
     }
     for &(position, index) in &layout.badges {
         badge(svg, position, index)?;
     }
     for (i, ring) in layout.rings.iter().enumerate() {
-        badge(svg, ring.badge, i)?;
+        ring_badge(svg, ring.badge, i)?;
     }
-    writeln!(svg, r#"<g id="legend">"#)?;
-    let (x, mut y) = layout.legend;
-    for (i, ring) in layout.rings.iter().enumerate() {
-        badge(svg, (x, y), i)?;
-        write!(
-            svg,
-            r#"<text x="{}" y="{}" text-anchor="start">"#,
-            Number(x + 16.),
-            Number(y + 4.)
-        )?;
-        write_text(svg, ring.caption);
-        writeln!(svg, "</text>")?;
-        y += 22.;
+    if layout.show_legend {
+        writeln!(svg, r#"<g id="legend">"#)?;
+        let (x, mut y) = layout.legend;
+        for (i, ring) in layout.rings.iter().enumerate() {
+            badge(svg, (x, y), i)?;
+            write!(
+                svg,
+                r#"<text x="{}" y="{}" text-anchor="start">"#,
+                Number(x + 16.),
+                Number(y + 4.)
+            )?;
+            write_text(svg, ring.caption);
+            writeln!(svg, "</text>")?;
+            y += 22.;
+        }
+        writeln!(svg, "</g>")?;
     }
-    writeln!(svg, "</g>\n</g>")
+    writeln!(svg, "</g>")
 }
 
 fn write_aspects(
@@ -485,7 +570,18 @@ fn write_wheel(svg: &mut String, chart: &Layout, theme: &Theme) -> fmt::Result {
     writeln!(svg, "</g>")
 }
 
-fn write_planets(svg: &mut String, ring: &Ring, theme: &Theme, suffix: &str) -> fmt::Result {
+fn write_planets(
+    svg: &mut String,
+    ring: &Ring,
+    theme: &Theme,
+    suffix: &str,
+    dense: bool,
+) -> fmt::Result {
+    let color = if dense {
+        ring.accent
+    } else {
+        theme.planet_glyph
+    };
     writeln!(
         svg,
         r#"<g stroke="{}" stroke-width="{}">"#,
@@ -494,26 +590,42 @@ fn write_planets(svg: &mut String, ring: &Ring, theme: &Theme, suffix: &str) -> 
     )?;
 
     for body in &ring.bodies {
+        if !body.draw_pointer {
+            continue;
+        }
         let (x1, y1) = body.exact;
-        let (cx, cy) = body.control;
         let (x2, y2) = body.pointer_end;
-        writeln!(
-            svg,
-            r#"<path fill="none" d="M {} {} Q {} {} {} {}"/>"#,
-            Number(x1),
-            Number(y1),
-            Number(cx),
-            Number(cy),
-            Number(x2),
-            Number(y2),
-        )?;
+        if dense {
+            write!(
+                svg,
+                r#"<path fill="none" d="M {} {}"#,
+                Number(x1),
+                Number(y1)
+            )?;
+            for &(x, y) in &body.pointer_path {
+                write!(svg, " L {} {}", Number(x), Number(y))?;
+            }
+            writeln!(svg, " L {} {}\"/>", Number(x2), Number(y2))?;
+        } else {
+            let (cx, cy) = body.control;
+            writeln!(
+                svg,
+                r#"<path fill="none" d="M {} {} Q {} {} {} {}"/>"#,
+                Number(x1),
+                Number(y1),
+                Number(cx),
+                Number(cy),
+                Number(x2),
+                Number(y2),
+            )?;
+        }
     }
     svg.push_str("</g>\n");
 
     glyph_group(
         svg,
         &format!("planets{suffix}"),
-        theme.planet_glyph,
+        color,
         theme.planet_scale,
         theme.planet_width,
     )?;
@@ -523,7 +635,7 @@ fn write_planets(svg: &mut String, ring: &Ring, theme: &Theme, suffix: &str) -> 
         glyph(
             svg,
             body_glyph(placement.body),
-            body_fill(placement.body).map(|path| (path, theme.planet_glyph)),
+            body_fill(placement.body).map(|path| (path, color)),
             body.glyph,
             theme.planet_scale,
         )?;
@@ -533,7 +645,7 @@ fn write_planets(svg: &mut String, ring: &Ring, theme: &Theme, suffix: &str) -> 
     writeln!(
         svg,
         r#"<g fill="{}" font-family="{}" font-size="{}" text-anchor="middle">"#,
-        theme.label,
+        if dense { ring.accent } else { theme.label },
         theme.font_family,
         Number(theme.label_size)
     )?;
@@ -642,9 +754,7 @@ mod tests {
 
     #[test]
     fn overrides_follow_document_validation() {
-        let options = RenderOptions {
-            theme: Some("ink".into()),
-        };
+        let options = RenderOptions::with_theme(Some("ink".into()));
         let light = "settings\ntheme neoregul-light\nend\nchart";
         assert!(render(light).unwrap().contains("#F0E9F6"));
         assert_eq!(render(light), render_chart(&parse(light).unwrap()));
@@ -658,9 +768,7 @@ mod tests {
 
     #[test]
     fn unknown_theme_lists_available_names() {
-        let options = RenderOptions {
-            theme: Some("missing".into()),
-        };
+        let options = RenderOptions::with_theme(Some("missing".into()));
         assert_eq!(
             render_with_options(EXAMPLE, &options).unwrap_err(),
             vec![Diagnostic::new(

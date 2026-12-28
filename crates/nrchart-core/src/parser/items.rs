@@ -41,6 +41,19 @@ impl<'a> Line<'a, '_> {
                 self.finish(key);
                 return;
             }
+            "number" => {
+                let t = self.argument(first);
+                site.value = t;
+                let number = t.text.parse::<u8>().ok().filter(|n| (1..=4).contains(n));
+                if let Some(n) = number {
+                    w.setting(WheelSetting::Number(n), at);
+                } else {
+                    self.error(t.column, "chart number must be between 1 and 4");
+                    w.incomplete_setting(Key::Number, at);
+                }
+                self.finish(key);
+                return;
+            }
             _ => {}
         }
         self.skip_spaces();

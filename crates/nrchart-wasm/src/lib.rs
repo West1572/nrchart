@@ -45,19 +45,18 @@ pub fn render(source: &str, options: Option<Options>) -> Result<String, JsValue>
             }
         }
     };
-    nrchart_core::render_with_options(source, &nrchart_core::RenderOptions { theme }).map_err(
-        |diagnostics| {
-            if let [error] = diagnostics.as_slice() {
-                if error.line == 0 {
-                    return Error::new(&error.message).into();
-                }
+    let options = nrchart_core::RenderOptions::with_theme(theme);
+    nrchart_core::render_with_options(source, &options).map_err(|diagnostics| {
+        if let [error] = diagnostics.as_slice() {
+            if error.line == 0 {
+                return Error::new(&error.message).into();
             }
-            match source_error(diagnostics) {
-                Ok(error) => error.into(),
-                Err(error) => error,
-            }
-        },
-    )
+        }
+        match source_error(diagnostics) {
+            Ok(error) => error.into(),
+            Err(error) => error,
+        }
+    })
 }
 
 /// Returns the NRChart package version.

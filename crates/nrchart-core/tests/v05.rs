@@ -95,24 +95,24 @@ fn duplicate_placements_and_axes_are_local() {
 fn bare_orientation_and_display_precedence() {
     let chart=parse("settings\norient asc\nmc-ic off\nlabels off\nend\nchart as X\nASC 1\nangles on\nasc-dsc off\nlabels on\nhouses off\nend\nchart as Y\nend").unwrap();
     assert_eq!(chart.settings.orient, Some(Orientation::Asc(0)));
-    assert_eq!(
-        chart.wheels[0].effective_display(&chart.settings),
-        EffectiveDisplay {
-            houses: false,
-            asc_dsc: false,
-            mc_ic: true,
-            labels: true
-        }
-    );
-    assert_eq!(
-        chart.wheels[1].effective_display(&chart.settings),
-        EffectiveDisplay {
-            houses: true,
-            asc_dsc: true,
-            mc_ic: false,
-            labels: false
-        }
-    );
+    let mut first = EffectiveDisplay::default();
+    first.houses = false;
+    first.asc_dsc = false;
+    first.mc_ic = true;
+    first.labels = true;
+    first.cusp_degrees = true;
+    first.retrograde = true;
+    first.degrees = true;
+    assert_eq!(chart.wheels[0].effective_display(&chart.settings), first);
+    let mut second = EffectiveDisplay::default();
+    second.houses = true;
+    second.asc_dsc = true;
+    second.mc_ic = false;
+    second.labels = false;
+    second.cusp_degrees = true;
+    second.retrograde = true;
+    second.degrees = true;
+    assert_eq!(chart.wheels[1].effective_display(&chart.settings), second);
 }
 
 #[test]
@@ -141,13 +141,8 @@ fn edited_orientation_must_reference_a_wheel() {
 #[test]
 fn ring_ids_metadata_and_overrides() {
     let source = include_str!("../../../spec/conformance/v0.5/valid/two.nrchart");
-    let svg = nrchart_core::render_with_options(
-        source,
-        &nrchart_core::RenderOptions {
-            theme: Some("ink".into()),
-        },
-    )
-    .unwrap();
+    let options = nrchart_core::RenderOptions::with_theme(Some("ink".into()));
+    let svg = nrchart_core::render_with_options(source, &options).unwrap();
     assert!(svg.contains("<desc>Ring 1: house-system Whole Sign, node true, lilith mean; Ring 2: ref record-42</desc>"));
     assert!(svg.contains("Ben &amp; Co"));
     assert!(svg.contains(r##"fill="#905300""##));

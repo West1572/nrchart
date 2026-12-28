@@ -1,7 +1,7 @@
 //! Construct charts from typed declarations and collect validation errors.
 use crate::{
-    validation, Aspect, AspectKind, Body, BodyRef, Chart, Filter, Houses, Layer, Longitude, Mode,
-    Orientation, Placement, Point, Settings, Wheel,
+    validation, Aspect, AspectKind, Body, BodyRef, Chart, Density, Filter, Houses, Layer,
+    Longitude, Mode, Orientation, Placement, Point, Settings, Wheel,
 };
 use std::collections::BTreeMap;
 
@@ -294,6 +294,20 @@ impl ChartBuilder {
             }
         }
         let mut errors = self.scope.errors;
+        let mut numbers = BTreeMap::new();
+        for wheel in &self.wheels {
+            if let (Some(number), Some(origin)) = (wheel.wheel.number, wheel.number_origin) {
+                if let Some(&first) = numbers.get(&number) {
+                    errors.push(BuildError::new(
+                        origin,
+                        Part::Entity,
+                        ErrorKind::DuplicateNumber { number, first },
+                    ));
+                } else {
+                    numbers.insert(number, origin);
+                }
+            }
+        }
         let mut chart = Chart {
             settings: self.settings,
             ..Chart::default()

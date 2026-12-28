@@ -1,0 +1,29 @@
+settings
+  density compact
+  canvas 600
+  legend on
+  cusp-degrees off
+  retrograde off
+end
+
+chart "Outer" as A
+  number 1
+  H1 0
+  H2 35
+  H3 70
+  H4 100
+  H5 140
+  H6 175
+  SUN 12 R
+  LUN 80
+end
+
+chart "Third" as C
+  number 3
+  SUN 122
+  LUN 132 R
+end
+
+aspects A and C
+  SUN -120- LUN
+end
