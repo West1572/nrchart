@@ -24,9 +24,7 @@ fn readme_gallery_matches_rendered_sources() {
         let output = format!("assets/{name}.svg");
         let source = fs::read_to_string(root.join(&input)).unwrap();
         let expected = fs::read(root.join(&output)).unwrap();
-        let options = nrchart_core::RenderOptions {
-            theme: theme.map(str::to_owned),
-        };
+        let options = nrchart_core::RenderOptions::with_theme(theme.map(str::to_owned));
         let actual = nrchart_core::render_with_options(&source, &options)
             .expect("gallery source must render");
         let flag = theme.map_or_else(String::new, |t| format!(" --theme {t}"));

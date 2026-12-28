@@ -49,9 +49,8 @@ fn removed_themes_are_unknown() {
         let error = render(&format!("settings\ntheme {name}\nend\nchart")).unwrap_err();
         assert_eq!((error[0].line, error[0].column), (2, 7));
         assert_eq!(error[0].message, message);
-        let options = RenderOptions {
-            theme: Some(name.into()),
-        };
+        let mut options = RenderOptions::default();
+        options.theme = Some(name.into());
         let error = render_with_options("chart", &options).unwrap_err();
         assert_eq!((error[0].line, error[0].column), (0, 0));
         assert_eq!(error[0].message, message);
@@ -74,18 +73,16 @@ fn built_in_themes_are_standalone() {
 
 #[test]
 fn custom_theme_replaces_the_document_theme() {
-    const CUSTOM: Theme = Theme {
-        disc: "var(--disc)",
-        aspect_soft: Chord {
-            color: "#123456",
-            dash: Some("4 2"),
-        },
-        document_accents: false,
-        ..theme::NEOREGUL
+    let mut custom = Theme::owned("neoregul").unwrap();
+    custom.disc = "var(--disc)";
+    custom.aspect_soft = Chord {
+        color: "#123456",
+        dash: Some("4 2"),
     };
+    custom.document_accents = false;
     let source = "settings\ntheme ink\nend\nchart\naccent #112233\nSUN 0\nLUN 120\naspects A\nSUN -120- LUN\nend";
     let mut chart = parse(source).unwrap();
-    let svg = render_chart_with_theme(&chart, &CUSTOM).unwrap();
+    let svg = render_chart_with_theme(&chart, &custom).unwrap();
     assert!(svg.contains(r#"fill="var(--disc)""#));
     assert!(svg.contains("#123456") && svg.contains(r#"stroke-dasharray="4 2""#));
     assert!(svg.contains(theme::NEOREGUL.band));
@@ -93,12 +90,12 @@ fn custom_theme_replaces_the_document_theme() {
     assert!(render_chart(&chart).unwrap().contains("#112233"));
 
     chart.settings.theme = Some("missing".into());
-    assert_eq!(render_chart_with_theme(&chart, &CUSTOM).unwrap(), svg);
+    assert_eq!(render_chart_with_theme(&chart, &custom).unwrap(), svg);
     assert!(render_chart(&chart).is_err());
 
     chart.wheels.clear();
     assert_eq!(
-        render_chart_with_theme(&chart, &CUSTOM).unwrap_err()[0].message,
+        render_chart_with_theme(&chart, &custom).unwrap_err()[0].message,
         "expected one to four wheels"
     );
 }

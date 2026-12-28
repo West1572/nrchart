@@ -1,4 +1,4 @@
-use crate::{parse, Body, Diagnostic, Sign};
+use crate::{parse, Body, Density, Diagnostic, Sign};
 
 fn assert_errors(source: &str, expected: &[(usize, usize, &str)]) {
     let expected: Vec<_> = expected
@@ -381,4 +381,86 @@ fn long_zero_orb_does_not_expand_diagnostics() {
     assert_eq!(errors.len(), 101);
     assert!(errors[0].message.ends_with("± 0°"));
     assert!(errors.iter().map(|e| e.message.len()).sum::<usize>() < source.len());
+}
+
+#[test]
+fn chart_numbers_are_explicit_and_contextual() {
+    let chart = parse(
+        "chart as A\n  number 1\n  SUN 10\nend\nchart as B\n  SUN 20\nend\n\
+         chart as C\n  number 3\nend",
+    )
+    .unwrap();
+    assert_eq!(chart.wheels[0].number, Some(1));
+    assert_eq!(chart.wheels[1].number, None);
+    assert_eq!(chart.wheels[2].number, Some(3));
+    // The word is contextual: an ID named 'number' is still valid.
+    parse("chart as number\nend").unwrap();
+}
+
+#[test]
+fn chart_number_value_errors_point_at_the_token() {
+    for (value, column) in [("0", 10), ("5", 10), ("two", 10), ("1.5", 10)] {
+        assert_errors(
+            &format!("chart as A\n  number {value}\nend"),
+            &[(2, column, "chart number must be between 1 and 4")],
+        );
+    }
+}
+
+#[test]
+fn duplicate_chart_numbers_point_at_the_second_occurrence() {
+    assert_errors(
+        "chart as A\n  number 2\nend\nchart as B\n  number 2\nend",
+        &[(5, 3, "duplicate chart number 2 (first defined on line 2)")],
+    );
+}
+
+#[test]
+fn density_legend_and_switch_settings_parse() {
+    let chart = parse(
+        "settings\n  density compact\n  legend off\n  cusp-degrees off\n  retrograde on\n  degrees off\n  aspect-numbers on\nend\n\
+         chart as A\n  cusp-degrees on\n  retrograde off\n  degrees on\nend",
+    )
+    .unwrap();
+    assert_eq!(chart.settings.density, Some(Density::Compact));
+    assert_eq!(chart.settings.legend, Some(false));
+    assert_eq!(chart.settings.cusp_degrees, Some(false));
+    assert_eq!(chart.settings.retrograde, Some(true));
+    assert_eq!(chart.settings.degrees, Some(false));
+    assert_eq!(chart.settings.aspect_numbers, Some(true));
+    assert_eq!(chart.wheels[0].display.cusp_degrees, Some(true));
+    assert_eq!(chart.wheels[0].display.retrograde, Some(false));
+    assert_eq!(chart.wheels[0].display.degrees, Some(true));
+}
+
+#[test]
+fn density_legend_and_settings_duplicates_are_reported() {
+    assert_errors(
+        "settings\ndensity loose\nend\nchart",
+        &[(2, 9, "expected 'dense' or 'compact'")],
+    );
+    assert_errors(
+        "settings\nlegend maybe\nend\nchart",
+        &[(2, 8, "expected 'on' or 'off'")],
+    );
+    assert_errors(
+        "settings\ndensity dense\ndensity compact\nend\nchart",
+        &[(
+            3,
+            1,
+            "duplicate setting 'density' (first defined on line 2)",
+        )],
+    );
+    assert_errors(
+        "settings\nlegend on\nlegend off\nend\nchart",
+        &[(3, 1, "duplicate setting 'legend' (first defined on line 2)")],
+    );
+    assert_errors(
+        "settings\naspect-numbers on\naspect-numbers off\nend\nchart",
+        &[(
+            3,
+            1,
+            "duplicate setting 'aspect-numbers' (first defined on line 2)",
+        )],
+    );
 }

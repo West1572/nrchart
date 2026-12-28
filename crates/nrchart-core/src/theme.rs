@@ -1,12 +1,14 @@
 //! Wheel themes: the palette, stroke widths and glyph sizes of an SVG.
 //!
 //! Pick a built-in theme by name with [`builtin`], or derive a custom one from a
-//! built-in constant and draw with [`crate::render_chart_with_theme`]:
+//! built-in theme with [`Theme::owned`] and draw with [`crate::render_chart_with_theme`]:
 //!
 //! ```
-//! use nrchart_core::theme::{Theme, NEOREGUL_LIGHT};
+//! use nrchart_core::theme::Theme;
 //!
-//! const MINE: Theme = Theme { disc: "#FFFCF6", glyph_gap: "#FFFCF6", ..NEOREGUL_LIGHT };
+//! let mut mine = Theme::owned("neoregul-light").unwrap();
+//! mine.disc = "#FFFCF6";
+//! mine.glyph_gap = "#FFFCF6";
 //! ```
 //!
 //! Colours are written into SVG paint attributes as given, so any CSS paint works,
@@ -24,8 +26,10 @@ pub struct Chord {
 
 /// Complete SVG style of a drawing. Sizes and widths are in viewBox units.
 ///
-/// Build a custom theme from a built-in one with struct update syntax. This also
-/// keeps your code compiling when a later version adds fields.
+/// Build a custom theme by cloning a built-in one with [`Theme::owned`] and
+/// mutating its fields. This keeps your code compiling when a later version
+/// adds fields.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     /// Background behind the wheel, or a transparent canvas.
@@ -149,6 +153,25 @@ pub fn builtin(name: &str) -> Option<&'static Theme> {
 pub(crate) fn resolve(name: Option<&str>) -> Result<&'static Theme, String> {
     let name = name.unwrap_or("neoregul");
     builtin(name).ok_or_else(|| format!("unknown theme '{name}'; expected {NAMES}"))
+}
+
+impl Theme {
+    /// Returns an owned copy of a built-in theme so it can be customized.
+    ///
+    /// Accepts the same names as [`builtin`], ignoring ASCII case. This is the
+    /// way to build a custom theme: clone a built-in and mutate its fields.
+    ///
+    /// ```
+    /// use nrchart_core::theme::Theme;
+    ///
+    /// let mut mine = Theme::owned("ink").unwrap();
+    /// mine.disc = "#EEEEEE";
+    /// assert_eq!(mine.canvas, Some("#FFFFFF"));
+    /// assert!(Theme::owned("missing").is_err());
+    /// ```
+    pub fn owned(name: &str) -> Result<Self, String> {
+        resolve(Some(name)).cloned()
+    }
 }
 
 // NEOREGUL and NEOREGUL_LIGHT colours: NeoRegul design tokens v1.1.0.

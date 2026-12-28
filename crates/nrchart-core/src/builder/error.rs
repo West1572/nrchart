@@ -63,6 +63,14 @@ pub enum Key {
     Canvas,
     /// Orientation.
     Orient,
+    /// Ring density.
+    Density,
+    /// Legend visibility.
+    Legend,
+    /// Chart numbers at aspect endpoints.
+    AspectNumbers,
+    /// Stable ring number.
+    Number,
     /// Visibility.
     Display(Switch),
     /// Ring colour.
@@ -127,6 +135,13 @@ pub enum ErrorKind {
     InvalidCanvas,
     /// Invalid ring colour.
     InvalidAccent,
+    /// Two charts declared the same ring number.
+    DuplicateNumber {
+        /// Repeated number.
+        number: u8,
+        /// First declaration location.
+        first: Origin,
+    },
     /// No aspect kinds supplied.
     EmptyKinds,
     /// Invalid decimal tolerance for a kind or all kinds.
@@ -245,6 +260,13 @@ impl fmt::Display for BuildError {
             InvalidCanvas => f.write_str("canvas must be a positive integer"),
             InvalidAccent => {
                 f.write_str("ring colour requires six hexadecimal digits after a hash")
+            }
+            DuplicateNumber { number, first } => {
+                write!(
+                    f,
+                    "duplicate chart number {number} (first defined on line {})",
+                    first.0
+                )
             }
             EmptyKinds => f.write_str("at least one aspect kind is required"),
             InvalidOrb(_) => f.write_str("orb must be between 0 and 15 degrees inclusive"),

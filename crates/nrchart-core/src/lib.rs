@@ -24,8 +24,8 @@ pub use builder::ChartBuilder;
 pub use diagnostic::Diagnostic;
 pub use model::{Aspect, AspectKind, Body, BodyRef, Chart, Longitude, Placement, Sign, Wheel};
 pub use model::{
-    DisplaySwitches, EffectiveDisplay, Filter, Houses, Labels, Layer, Mode, Orientation, Point,
-    Settings,
+    Density, DisplaySwitches, EffectiveDisplay, Filter, Houses, Labels, Layer, Mode, Orientation,
+    Point, Settings,
 };
 pub use parser::parse;
 

@@ -7,14 +7,20 @@ pub(super) fn write_houses(
     houses: &HouseLayout,
     theme: &Theme,
     suffix: &str,
+    accent: Option<&str>,
+    single_dense: bool,
 ) -> fmt::Result {
     writeln!(svg, r#"<g id="houses{suffix}" fill="none">"#)?;
 
     for item in &houses.lines {
-        let (color, width) = match item.stroke {
-            Stroke::Asc => (theme.axis_asc, theme.axis_stroke_width),
-            Stroke::Mc => (theme.axis_mc, theme.axis_stroke_width),
-            Stroke::Cusp(_) => (theme.cusp, theme.cusp_stroke_width),
+        let color = accent.unwrap_or(match item.stroke {
+            Stroke::Asc => theme.axis_asc,
+            Stroke::Mc => theme.axis_mc,
+            Stroke::Cusp(_) => theme.cusp,
+        });
+        let width = match item.stroke {
+            Stroke::Asc | Stroke::Mc => theme.axis_stroke_width,
+            Stroke::Cusp(_) => theme.cusp_stroke_width,
         };
         writeln!(svg, r#"<g stroke="{color}" stroke-width="{width}">"#)?;
 
@@ -25,6 +31,9 @@ pub(super) fn write_houses(
             writeln!(svg, r#"<g stroke-dasharray="{pattern}">"#)?;
         }
         line(svg, item.segment.0, item.segment.1)?;
+        if let Some((from, to)) = item.extension {
+            line(svg, from, to)?;
+        }
         if dash.is_some() {
             writeln!(svg, "</g>")?;
         }
@@ -67,7 +76,7 @@ pub(super) fn write_houses(
     writeln!(
         svg,
         r#"<g fill="{}" font-family="{}" font-size="{}" text-anchor="middle">"#,
-        theme.house_label,
+        accent.unwrap_or(theme.house_label),
         theme.font_family,
         Number(theme.house_size)
     )?;
@@ -75,14 +84,28 @@ pub(super) fn write_houses(
     for label in &houses.labels {
         let (x, y) = label.position;
         let name = label.name;
-        writeln!(
-            svg,
-            r#"<text x="{}" y="{}">{name}<tspan font-size="{}" baseline-shift="5">{}</tspan></text>"#,
-            Number(x),
-            Number(y),
-            Number(theme.index_size),
-            label.degree
-        )?;
+        let color = accent.unwrap_or(theme.house_label);
+        if let Some((from, to)) = label.leader {
+            writeln!(
+                svg,
+                r#"<g stroke="{color}" stroke-width="0.6" fill="none">"#
+            )?;
+            line(svg, from, to)?;
+            writeln!(svg, "</g>")?;
+        }
+        write!(svg, r#"<text x="{}" y="{}""#, Number(x), Number(y))?;
+        if single_dense || (accent.is_some() && label.axis) {
+            write!(svg, r#" textLength="28" lengthAdjust="spacingAndGlyphs""#)?;
+        }
+        write!(svg, ">{name}")?;
+        if let Some(degree) = label.degree {
+            write!(
+                svg,
+                r#"<tspan font-size="{}" baseline-shift="5">{degree}</tspan>"#,
+                Number(theme.index_size)
+            )?;
+        }
+        writeln!(svg, "</text>")?;
     }
     writeln!(svg, "</g>\n</g>")
 }

@@ -12,6 +12,7 @@ pub struct WheelBuilder {
     pub(super) asc_declared: bool,
     pub(super) axes: [Option<Origin>; 2],
     pub(super) bodies: [Option<Origin>; Body::ALL.len()],
+    pub(super) number_origin: Option<Origin>,
 }
 
 impl WheelBuilder {

@@ -16,6 +16,9 @@ fn display(s: DisplaySwitches, mut apply: impl FnMut(Switch, bool)) {
         (Switch::AscDsc, s.asc_dsc),
         (Switch::McIc, s.mc_ic),
         (Switch::Labels, s.labels),
+        (Switch::CuspDegrees, s.cusp_degrees),
+        (Switch::Retrograde, s.retrograde),
+        (Switch::Degrees, s.degrees),
     ] {
         if let Some(v) = value {
             apply(key, v)
@@ -56,18 +59,27 @@ fn rebuild(chart: &Chart) -> Chart {
         };
         b.setting(Setting::Orient(facing), AT);
     }
-    display(
-        DisplaySwitches {
-            houses: s.houses,
-            angles: s.angles,
-            asc_dsc: s.asc_dsc,
-            mc_ic: s.mc_ic,
-            labels: s.labels,
-        },
-        |k, v| {
-            b.setting(Setting::Display(k, v), AT);
-        },
-    );
+    if let Some(d) = s.density {
+        b.setting(Setting::Density(d), AT);
+    }
+    if let Some(v) = s.legend {
+        b.setting(Setting::Legend(v), AT);
+    }
+    if let Some(v) = s.aspect_numbers {
+        b.setting(Setting::AspectNumbers(v), AT);
+    }
+    let mut switches = DisplaySwitches::default();
+    switches.houses = s.houses;
+    switches.angles = s.angles;
+    switches.asc_dsc = s.asc_dsc;
+    switches.mc_ic = s.mc_ic;
+    switches.labels = s.labels;
+    switches.cusp_degrees = s.cusp_degrees;
+    switches.retrograde = s.retrograde;
+    switches.degrees = s.degrees;
+    display(switches, |k, v| {
+        b.setting(Setting::Display(k, v), AT);
+    });
     rules(&s.filter, |r| {
         b.setting(Setting::Filter(r), AT);
     });
@@ -85,6 +97,9 @@ fn rebuild(chart: &Chart) -> Chart {
         }
         if let Some(v) = &w.accent {
             wheel.setting(WheelSetting::Accent(v.clone()), AT);
+        }
+        if let Some(n) = w.number {
+            wheel.setting(WheelSetting::Number(n), AT);
         }
         if let Some(v) = &w.labels.house_system {
             wheel.setting(WheelSetting::HouseSystem(v.clone()), AT);
@@ -178,7 +193,7 @@ fn check_inputs(path: &Path) {
 fn public_api_matches_examples_and_all_conformance_inputs() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     check_inputs(&root.join("examples"));
-    for version in ["v0.2", "v0.3", "v0.4", "v0.5"] {
+    for version in ["v0.2", "v0.3", "v0.4", "v0.5", "v0.6"] {
         for group in ["valid", "invalid"] {
             check_inputs(&root.join("spec/conformance").join(version).join(group))
         }

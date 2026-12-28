@@ -7,6 +7,9 @@ pub(super) fn switch(key: &str) -> Option<Switch> {
         "asc-dsc" => Switch::AscDsc,
         "mc-ic" => Switch::McIc,
         "labels" => Switch::Labels,
+        "cusp-degrees" => Switch::CuspDegrees,
+        "retrograde" => Switch::Retrograde,
+        "degrees" => Switch::Degrees,
         _ => return None,
     })
 }
@@ -47,6 +50,31 @@ impl<'a> Line<'a, '_> {
         let setting = match key {
             "theme" => Setting::Theme(t.text.into()),
             "canvas" => Setting::Canvas(t.text.into()),
+            "density" => match t.text.to_ascii_lowercase().as_str() {
+                "dense" => Setting::Density(crate::Density::Dense),
+                "compact" => Setting::Density(crate::Density::Compact),
+                _ => {
+                    self.error(t.column, "expected 'dense' or 'compact'");
+                    b.incomplete_setting(Key::Density, at);
+                    return;
+                }
+            },
+            "legend" => {
+                let Some(v) = self.flag(t) else {
+                    b.incomplete_setting(Key::Legend, at);
+                    self.finish(key);
+                    return;
+                };
+                Setting::Legend(v)
+            }
+            "aspect-numbers" => {
+                let Some(v) = self.flag(t) else {
+                    b.incomplete_setting(Key::AspectNumbers, at);
+                    self.finish(key);
+                    return;
+                };
+                Setting::AspectNumbers(v)
+            }
             "orient" => {
                 let msg = "expected 'orient aries' or 'orient asc [ID]'";
                 match t.text.to_ascii_lowercase().as_str() {

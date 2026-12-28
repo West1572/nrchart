@@ -2,11 +2,11 @@
 
 **Astrology as Code.** Write a chart in plain text and render it as a standalone SVG, much like a diagram in Mermaid or PlantUML. Use it to keep charts alongside your notes, illustrate articles or add a chart preview to an app. You supply positions from your own calculations or astrology software. NRChart never calculates ephemerides or houses.
 
-[Project home](https://neoregul.com) · [Language specification](spec/v0.5.md) · [Releases](https://github.com/West1572/nrchart/releases)
+[Project home](https://neoregul.com) · [Language specification](spec/v0.6.md) · [Releases](https://github.com/West1572/nrchart/releases)
 
 ## Status and roadmap
 
-Download the [v0.7.1 release](https://github.com/West1572/nrchart/releases/tag/v0.7.1) for the CLI and WebAssembly package. The default theme is now dark, with a matching light theme, and Rust applications can draw with their own `Theme`. The chart language remains at v0.5.
+Download the [v0.8.0 release](https://github.com/West1572/nrchart/releases/tag/v0.8.0) for the CLI and WebAssembly package. The v0.6 language adds dense and compact multi-chart wheels, stable chart numbers and finer display controls. Legacy single-chart output remains unchanged by default.
 
 ## Gallery
 
@@ -39,7 +39,7 @@ With Rust installed, `cargo install nrchart-cli` builds and installs the same `n
 
 For a browser app, unpack the wasm release ZIP and serve its browser files (`pkg/`) over HTTP alongside your [JavaScript module](#javascript-api). To try the [local demo](crates/nrchart-wasm/demo/index.html) from a checkout, run `wasm-pack build crates/nrchart-wasm --release --target web --out-dir pkg` at the repository root, then `python3 -m http.server --directory crates/nrchart-wasm`. Open <http://localhost:8000/demo/>.
 
-## Language guide for v0.5
+## Language guide for v0.6
 
 ### A complete cosmogram
 
@@ -138,13 +138,15 @@ aspects Sky
 end
 ```
 
-The settings title overrides the chart title. A positive integer `canvas` sets the square SVG size in pixels. Omit it for automatic sizing. Each setting may appear once per scope, with a separate key for each orb target.
+The settings title overrides the chart title. A positive integer `canvas` sets the SVG width and scales its height proportionally. Omit it for automatic sizing. `density dense` selects a 768-unit wheel with a 692-unit zodiac; `density compact` selects 512/444. Without a density, one chart keeps its legacy drawing and several charts use dense. A single chart with a density keeps the legacy single-chart colours, full axes, outer house labels and quadratic pointers, but uses the selected dimensions and fitted outer labels. Without an explicit `number` it has no ring-number circle or legend. `legend off` removes the legend below a numbered dense or compact wheel without moving the wheel. Each setting may appear once per scope, with a separate key for each orb target.
 
-All display switches default to `on`. Use `houses off` to hide the grid, or `angles off` to hide both axes. Individual `asc-dsc` and `mc-ic` switches override `angles` in either order. Here only the Ascendant axis is visible. Use `labels off` to hide degrees, minutes and axis and cusp text while keeping glyphs, markers and retrograde indicators. Visibility leaves validation and rotation unchanged.
+All display switches default to `on`. Use `houses off` to hide the grid, or `angles off` to hide both axes. Individual `asc-dsc` and `mc-ic` switches override `angles` in either order. Here only the Ascendant axis is visible. Use `labels off` to hide degrees, minutes and axis and cusp text while keeping glyphs, markers and retrograde indicators. `cusp-degrees off` removes only cusp superscripts; `retrograde off` removes only R markers. `degrees off` removes planet degrees and minutes and puts R two units from the glyph in the same collision footprint, trying the closest side that fits inside the ring or hiding R as a last resort. These switches can be set globally or per chart. Cusp and planet degrees default off for multiple charts, and R defaults off with four. `labels off` still hides degrees even with `degrees on`. Settings-only `aspect-numbers off` hides chart numbers at aspect endpoints while preserving dots; it defaults off for multiple charts and has no effect on one. Visibility leaves validation and rotation unchanged.
 
 ### Several charts
 
-Give each chart a unique ID and close it with `end`. The first chart occupies ring 1 on the outside. Each later chart sits one ring closer to the centre. In this shortened version of [natal and transits](examples/transits.nrchart), the natal Ascendant sets the rotation for both rings.
+Give each chart a unique ID and close it with `end`. The first chart occupies the outside ring. Each later chart sits one ring closer to the centre. Ring width changes with chart count, but the outer wheel does not. In this shortened version of [natal and transits](examples/transits.nrchart), the natal Ascendant sets the rotation for both rings.
+
+An optional chart directive `number 1`, `number 2`, `number 3` or `number 4` fixes its badge and default `layer1`–`layer4` colour independently of radial order. Unnumbered charts receive the lowest free numbers in source order. Duplicate numbers are errors. An explicit `accent` overrides the number-based colour.
 
 ```nrchart
 settings
@@ -340,15 +342,17 @@ Choose an `Origin` for each declaration to locate errors in your own input. `bui
 ```rust
 use nrchart_core::{parse, render_chart_with_theme, theme::{self, Theme}};
 
-const MINE: Theme = Theme { disc: "#FFFCF6", glyph_gap: "#FFFCF6", ..theme::NEOREGUL_LIGHT };
+let mut mine = Theme::owned("neoregul-light").unwrap();
+mine.disc = "#FFFCF6";
+mine.glyph_gap = "#FFFCF6";
 
 let chart = parse("chart\n  Sun 23:15 Leo").unwrap();
 let slate = theme::builtin("slate").unwrap();
 let built_in = render_chart_with_theme(&chart, slate).unwrap();
-let custom = render_chart_with_theme(&chart, &MINE).unwrap();
+let custom = render_chart_with_theme(&chart, &mine).unwrap();
 ```
 
-The given theme replaces the document theme. Start from a built-in constant with `..` so that new fields keep their defaults. Set `document_accents: false` to ignore `accent` lines, or `house_frame: true` to keep one frame size with and without houses. Colours are written to the SVG as given, so `var(--name)` works in inline SVG. They are not escaped: never pass untrusted text.
+The given theme replaces the document theme. `Theme::owned` clones any built-in by name so new fields keep their defaults and public fields can be customized. Set `document_accents = false` to ignore `accent` lines, or `house_frame = true` to keep one legacy frame size with and without houses. Colours are written to the SVG as given, so `var(--name)` works in inline SVG. They are not escaped: never pass untrusted text.
 
 The public API is `parse`, the `render*` functions, the `builder` and `theme` modules, the chart model types and `Diagnostic`. Items marked `#[doc(hidden)]`, such as `geometry`, are not part of it. Before 1.0, minor versions may contain incompatible changes, marked **Breaking** in the [changelog](CHANGELOG.md).
 
