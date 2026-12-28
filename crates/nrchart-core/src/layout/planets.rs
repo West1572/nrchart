@@ -121,7 +121,7 @@ fn spacing(placements: &[&Placement], density: Density, theme: &Theme) -> f64 {
 
 // Subtract the required spacing to turn the separation constraints into
 // monotonicity. Adjacent violating pools merge at their weighted mean.
-fn project(targets: &[f64], gap: f64) -> Vec<f64> {
+pub(super) fn project(targets: &[f64], gap: f64) -> Vec<f64> {
     let mut pools: Vec<(usize, f64)> = Vec::new();
     for (i, &target) in targets.iter().enumerate() {
         let mut mean = target - i as f64 * gap;
@@ -176,7 +176,13 @@ pub(super) fn spread(
         .chain(exact[..cut].iter().map(|x| x + 360.))
         .collect();
     let radius = wheel.planet_glyph;
-    let gap = (spacing(placements, density, theme) / radius).to_degrees();
+    let padding =
+        if !display.degrees && display.retrograde && placements.iter().any(|p| p.retrograde) {
+            3.0 * Profile::new(density).side / 768.0
+        } else {
+            0.0
+        };
+    let gap = ((spacing(placements, density, theme) + padding) / radius).to_degrees();
     let projected = project(&targets, gap);
     let mut positions = projected.clone();
     let mid = (positions[0] + positions[positions.len() - 1]) / 2.;
@@ -331,15 +337,22 @@ pub(super) fn annotate(
     }
     let mut occupied = boxes;
     occupied.extend(ring.body_boxes(theme).into_iter().map(|(_, bounds)| bounds));
-    for i in 0..ring.bodies.len() {
-        let body = &ring.bodies[i];
+    let mut options = Vec::new();
+    for (i, body) in ring.bodies.iter().enumerate() {
         if !body.placement.retrograde {
             continue;
         }
-        let candidates = retrograde_candidates(body.placement, body.glyph, theme);
-        for at in candidates {
+        let ((left, top), (right, bottom)) = body_box(body.placement.body, body.glyph, theme);
+        let mut candidates = retrograde_candidates(body.placement, body.glyph, theme).to_vec();
+        for dy in [2.0, -4.0, 6.0, -8.0, 10.0, -12.0] {
+            for x in [right + 4.5, left - 4.5, right + 6.0, left - 6.0] {
+                candidates.push((x, if dy >= 0.0 { bottom + dy } else { top + dy }));
+            }
+        }
+        candidates.retain(|&at| {
             let bounds = text_box(at, 8., theme.label_size);
-            if ring_contains_text(bounds, ring.inner + 1., ring.track_outer - 1.)
+            let own = (at.0 - body.glyph.0).hypot(at.1 - body.glyph.1);
+            ring_contains_text(bounds, ring.inner + 1., ring.track_outer - 1.)
                 && !ring
                     .houses
                     .iter()
@@ -351,13 +364,59 @@ pub(super) fn annotate(
                     .iter()
                     .flat_map(BodyLayout::pointer_segments)
                     .any(|line| segment_box_distance(line, &bounds) < 1. - PLACEMENT_EPS)
-            {
-                ring.bodies[i].retrograde = Some(at);
-                occupied.push(bounds);
-                break;
-            }
+                && !ring.bodies.iter().enumerate().any(|(j, other)| {
+                    j != i && (at.0 - other.glyph.0).hypot(at.1 - other.glyph.1) < own
+                })
+        });
+        candidates.dedup();
+        options.push((i, candidates));
+    }
+    options.sort_by_key(|(_, candidates)| candidates.len());
+    let mut placements = Vec::new();
+    let mut attempts = 0;
+    if assign_retrogrades(&options, 0, &mut placements, &mut attempts, theme) {
+        for (i, at) in placements {
+            ring.bodies[i].retrograde = Some(at);
+        }
+    } else {
+        // A partial ring falsely describes omitted retrograde planets as direct.
+        for body in &mut ring.bodies {
+            body.retrograde = None;
         }
     }
+}
+
+// Bounded backtracking prevents a greedy earlier R from hiding an otherwise
+// placeable ring. The budget keeps adversarial 13-body inputs predictable.
+fn assign_retrogrades(
+    options: &[(usize, Vec<Point>)],
+    index: usize,
+    placed: &mut Vec<(usize, Point)>,
+    attempts: &mut usize,
+    theme: &Theme,
+) -> bool {
+    if index == options.len() {
+        return true;
+    }
+    for &at in &options[index].1 {
+        if *attempts >= 20_000 {
+            return false;
+        }
+        *attempts += 1;
+        let bounds = text_box(at, 8.0, theme.label_size);
+        if placed
+            .iter()
+            .any(|(_, p)| boxes_overlap(&bounds, &text_box(*p, 8.0, theme.label_size)))
+        {
+            continue;
+        }
+        placed.push((options[index].0, at));
+        if assign_retrogrades(options, index + 1, placed, attempts, theme) {
+            return true;
+        }
+        placed.pop();
+    }
+    false
 }
 
 #[cfg(test)]
@@ -476,13 +535,85 @@ mod tests {
                                     density,
                                     &theme,
                                 );
+                                let extra = 3.0 * Profile::new(density).side / 768.0;
                                 assert!(
-                                    (step.to_radians() * ring.glyph_radius - required).abs() < EPS
+                                    (step.to_radians() * ring.glyph_radius - required - extra)
+                                        .abs()
+                                        < EPS
                                 );
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn asc_225_retrograde_cluster_renders_all_three() {
+        let source = "settings\ndensity dense\nretrograde on\nend\nchart as A\nASC 225\nURANUS 276 R\nNEPTUNE 282 R\nSATURN 289 R\nend\nchart as B\nend";
+        let chart = parse(source).unwrap();
+        let mut theme = NEOREGUL_GOLD;
+        theme.planet_scale = 0.20;
+        theme.axis_stroke_width = 1.4;
+        theme.label_size = 10.0;
+        let result = layout(&chart, &theme);
+        assert_eq!(
+            result.rings[0]
+                .bodies
+                .iter()
+                .filter(|b| b.retrograde.is_some())
+                .count(),
+            3
+        );
+    }
+
+    #[test]
+    fn multi_retrogrades_are_all_or_none_at_every_rotation() {
+        for (density, name) in [(Density::Dense, "dense"), (Density::Compact, "compact")] {
+            for count in [2, 3, 4] {
+                let mut zeros = 0;
+                let mut theme = NEOREGUL_GOLD;
+                theme.planet_scale = if density == Density::Compact {
+                    0.12
+                } else if count == 4 {
+                    0.15
+                } else {
+                    0.20
+                };
+                theme.label_size = 10.0;
+                theme.axis_stroke_width = 1.4;
+                for angle in 0..360 {
+                    let mut source =
+                        format!("settings\ndensity {name}\nretrograde on\nlegend off\nend\n");
+                    for i in 0..count {
+                        source.push_str(&format!(
+                            "chart as {}\nASC {}\nURA {} R\nNEP {} R\nSAT {} R\nend\n",
+                            ["A", "B", "C", "D"][i],
+                            (225 + angle) % 360,
+                            (276 + angle) % 360,
+                            (282 + angle) % 360,
+                            (289 + angle) % 360
+                        ));
+                    }
+                    let chart = parse(&source).unwrap();
+                    let result = layout(&chart, &theme);
+                    for ring in &result.rings {
+                        let shown = ring
+                            .bodies
+                            .iter()
+                            .filter(|b| b.retrograde.is_some())
+                            .count();
+                        assert!(
+                            shown == 0 || shown == 3,
+                            "{name} {count} charts, {angle}°: {shown}"
+                        );
+                        if shown == 0 {
+                            zeros += 1;
+                        }
+                    }
+                }
+                println!("{name} {count} rings: {zeros}/{} zero rings", count * 360);
             }
         }
     }

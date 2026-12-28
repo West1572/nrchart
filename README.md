@@ -6,7 +6,7 @@
 
 ## Status and roadmap
 
-Download the [v0.8.1 release](https://github.com/West1572/nrchart/releases/tag/v0.8.1) for the CLI and WebAssembly package. The v0.6 language adds dense and compact multi-chart wheels, stable chart numbers and finer display controls. Legacy single-chart output remains unchanged by default.
+Download the [v0.8.2 release](https://github.com/West1572/nrchart/releases/tag/v0.8.2) for the CLI and WebAssembly package. The v0.6 language adds dense and compact multi-chart wheels, stable chart numbers and finer display controls. Legacy single-chart output remains unchanged by default.
 
 ## Gallery
 

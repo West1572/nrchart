@@ -122,7 +122,14 @@ pub(super) fn layout(
     single_dense: bool,
 ) -> Option<HouseLayout> {
     let dense = profile.is_some() && !single_dense;
-    let tick = if dense || single_dense {
+    let tick = if dense {
+        global.band_outer
+            + if profile.expect("density profile").side == 768.0 {
+                22.0
+            } else {
+                14.0
+            }
+    } else if single_dense {
         global.band_outer + 8.0
     } else {
         layout.band_outer + TICK_EXTENSION
@@ -153,8 +160,13 @@ pub(super) fn layout(
         {
             let at = |r| layout.point(r, longitude.degrees());
             let (end, symbol) = if dense && asc && i == 0 {
-                let tip = at(global.band_outer + 8.0);
-                let (x, y) = at(global.band_outer + 2.0);
+                let tip = at(tick);
+                let (x, y) = at(tick
+                    - if profile.expect("density profile").side == 768.0 {
+                        10.0
+                    } else {
+                        6.5
+                    });
                 let (ux, uy) = at(1.0);
                 let dx = (uy - CENTER) * theme.arrow_half_height;
                 let dy = (CENTER - ux) * theme.arrow_half_height;

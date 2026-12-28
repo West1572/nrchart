@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-84 -84 768 828" width="768" height="828">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-110 -110 820 880" width="820" height="880">
 <title>Anna and Ben</title>
 <desc>Ring 1: house-system Whole Sign, node true, lilith mean; Ring 2: ref record-42</desc>
-<rect x="-84" y="-84" width="768" height="828" fill="#1E192B"/>
+<rect x="-110" y="-110" width="820" height="880" fill="#1E192B"/>
 <circle cx="300" cy="300" r="346" fill="#311550"/>
 <circle cx="300" cy="300" r="302" fill="#23182D"/>
 <g fill="none" stroke="#F9AC4A" stroke-width="1.3">
@@ -402,20 +402,20 @@
 <g id="houses-1" fill="none">
 <g stroke="#905300" stroke-width="1.4">
 <line x1="65.19" y1="309.57" x2="-1.75" y2="312.3"/>
-<line x1="-47.71" y1="314.17" x2="-53.71" y2="314.41"/>
-<path d="M -53.71 314.41 L -48 307.17 L -47.43 321.16 Z" stroke="none" fill="#905300"/>
+<line x1="-47.71" y1="314.17" x2="-67.69" y2="314.98"/>
+<path d="M -67.69 314.98 L -57.99 307.58 L -57.42 321.57 Z" stroke="none" fill="#905300"/>
 </g>
 <g stroke="#905300" stroke-width="1.4">
 <line x1="534.81" y1="290.43" x2="601.75" y2="287.7"/>
-<line x1="647.71" y1="285.83" x2="653.71" y2="285.59"/>
+<line x1="647.71" y1="285.83" x2="667.69" y2="285.02"/>
 </g>
 <g stroke="#905300" stroke-width="1.4">
 <line x1="340.13" y1="68.45" x2="351.58" y2="2.44"/>
-<line x1="359.43" y1="-42.89" x2="360.46" y2="-48.8"/>
+<line x1="359.43" y1="-42.89" x2="362.85" y2="-62.59"/>
 </g>
 <g stroke="#905300" stroke-width="1.4">
 <line x1="259.87" y1="531.55" x2="248.42" y2="597.56"/>
-<line x1="240.57" y1="642.89" x2="239.54" y2="648.8"/>
+<line x1="240.57" y1="642.89" x2="237.15" y2="662.59"/>
 </g>
 <g stroke="#905300" stroke-width="0.7">
 <line x1="73.01" y1="239.18" x2="8.29" y2="221.84"/>
@@ -454,16 +454,10 @@
 <line x1="133.83" y1="133.83" x2="86.45" y2="86.45"/>
 </g>
 <g fill="#905300" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="10" text-anchor="middle">
-<g stroke="#905300" stroke-width="0.6" fill="none">
-<line x1="-53.71" y1="314.41" x2="-44.38" y2="356.6"/>
-</g>
-<text x="-60.17" y="365.19">Asc<tspan font-size="10" baseline-shift="5">17</tspan></text>
-<g stroke="#905300" stroke-width="0.6" fill="none">
-<line x1="653.71" y1="285.59" x2="644.05" y2="235.72"/>
-</g>
-<text x="659.77" y="238.78">Dsc<tspan font-size="10" baseline-shift="5">17</tspan></text>
-<text x="360.6" y="-52.92">MC<tspan font-size="10" baseline-shift="5">5</tspan></text>
-<text x="239.4" y="664.92">IC<tspan font-size="10" baseline-shift="5">5</tspan></text>
+<text x="-85.68" y="321.72">Asc<tspan font-size="10" baseline-shift="5">17</tspan></text>
+<text x="685.68" y="290.28">Dsc<tspan font-size="10" baseline-shift="5">17</tspan></text>
+<text x="364.73" y="-67.43">MC<tspan font-size="10" baseline-shift="5">5</tspan></text>
+<text x="235.27" y="679.43">IC<tspan font-size="10" baseline-shift="5">5</tspan></text>
 <text x="55" y="303">I</text>
 <text x="87.82" y="425.5">II</text>
 <text x="177.5" y="515.18">III</text>
@@ -493,12 +487,12 @@
 <g id="houses-2" fill="none">
 <g stroke="#BFACFF" stroke-width="1.4">
 <line x1="132" y1="300" x2="65" y2="300"/>
-<line x1="-48" y1="300" x2="-54" y2="300"/>
-<path d="M -54 300 L -48 293 L -48 307 Z" stroke="none" fill="#BFACFF"/>
+<line x1="-48" y1="300" x2="-68" y2="300"/>
+<path d="M -68 300 L -58 293 L -58 307 Z" stroke="none" fill="#BFACFF"/>
 </g>
 <g stroke="#BFACFF" stroke-width="1.4">
 <line x1="468" y1="300" x2="535" y2="300"/>
-<line x1="648" y1="300" x2="654" y2="300"/>
+<line x1="648" y1="300" x2="668" y2="300"/>
 </g>
 <g fill="#BFACFF" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="10" text-anchor="middle">
 </g>
@@ -531,12 +525,12 @@
 <circle cx="300" cy="95.15" r="10" fill="#BFACFF"/>
 <text x="300" y="99.15" fill="#23182D">2</text>
 <g id="legend">
-<circle cx="-72" cy="704" r="3" fill="#905300"/>
-<text x="-64" y="708">1</text>
-<text x="-52" y="708" text-anchor="start">Anna</text>
-<circle cx="-72" cy="726" r="3" fill="#BFACFF"/>
-<text x="-64" y="730">2</text>
-<text x="-52" y="730" text-anchor="start">Ben &amp; Co</text>
+<circle cx="-98" cy="730" r="3" fill="#905300"/>
+<text x="-90" y="734">1</text>
+<text x="-78" y="734" text-anchor="start">Anna</text>
+<circle cx="-98" cy="752" r="3" fill="#BFACFF"/>
+<text x="-90" y="756">2</text>
+<text x="-78" y="756" text-anchor="start">Ben &amp; Co</text>
 </g>
 </g>
 </svg>

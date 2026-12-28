@@ -95,6 +95,7 @@ fn body_degrees(position: &crate::Longitude) -> f64 {
 #[derive(Clone, Copy)]
 struct Profile {
     side: f64,
+    canvas_side: f64,
     aspect: f64,
     band_inner: f64,
     band_outer: f64,
@@ -104,17 +105,29 @@ struct Profile {
 impl Profile {
     fn contains(self, bounds: TextBox) -> bool {
         let margin = if self.side == 512.0 { 4.0 } else { 8.0 };
-        let extent = self.side / 2. - margin + PLACEMENT_EPS;
+        let extent = self.canvas_side / 2. - margin + PLACEMENT_EPS;
         bounds.0 .0 >= CENTER - extent
             && bounds.1 .0 <= CENTER + extent
             && bounds.0 .1 >= CENTER - extent
             && bounds.1 .1 <= CENTER + extent
     }
 
+    fn multi(density: Density) -> Self {
+        let mut profile = Self::new(density);
+        profile.canvas_side += if density == Density::Dense {
+            52.0
+        } else {
+            48.0
+        };
+        profile.axis_label += if density == Density::Dense { 14.0 } else { 8.0 };
+        profile
+    }
+
     fn new(density: Density) -> Self {
         match density {
             Density::Dense => Self {
                 side: 768.0,
+                canvas_side: 768.0,
                 aspect: 168.0,
                 band_inner: 302.0,
                 band_outer: 346.0,
@@ -122,6 +135,7 @@ impl Profile {
             },
             Density::Compact => Self {
                 side: 512.0,
+                canvas_side: 512.0,
                 aspect: 62.0,
                 band_inner: 192.0,
                 band_outer: 222.0,
@@ -137,7 +151,13 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Theme) -> Layout<'a> {
         .settings
         .density
         .or((count > 1).then_some(Density::Dense));
-    let profile = density.map(Profile::new);
+    let profile = density.map(|density| {
+        if count > 1 {
+            Profile::multi(density)
+        } else {
+            Profile::new(density)
+        }
+    });
     let dense = profile.is_some();
     let single_dense = dense && count == 1;
     let multi_dense = dense && !single_dense;
@@ -249,6 +269,9 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Theme) -> Layout<'a> {
         } else {
             accent.unwrap_or(theme.pointer)
         };
+        if !multi_dense && !display.degrees && display.retrograde {
+            ring.place_single_retrogrades(theme, &local);
+        }
         if multi_dense {
             planets::annotate(&mut ring, &local, &display, theme);
             ring.place_house_labels(&local, theme);
@@ -278,22 +301,22 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Theme) -> Layout<'a> {
             * 15.0
             + 48.0;
         let width = if legend {
-            p.side.max(caption_width)
+            p.canvas_side.max(caption_width)
         } else {
-            p.side
+            p.canvas_side
         };
-        let height = p.side
+        let height = p.canvas_side
             + if legend {
                 16.0 + 22.0 * count as f64
             } else {
                 0.0
             };
         let left = CENTER - width / 2.0;
-        let top = CENTER - p.side / 2.0;
+        let top = CENTER - p.canvas_side / 2.0;
         (
             (width, height),
             ((left, top), (width, height)),
-            (left + 16.0, top + p.side + 20.0),
+            (left + 16.0, top + p.canvas_side + 20.0),
         )
     } else {
         let mut padding = rings[0].houses.as_ref().map_or(0.0, HouseLayout::padding);
@@ -321,20 +344,7 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Theme) -> Layout<'a> {
             glyph: wheel.point(sign_radius, start + 15.0),
         }
     });
-    let ticks = (0..360)
-        .map(|degree| {
-            let length = match degree {
-                degree if degree % 10 == 0 => TICK_LENGTH_10_DEG,
-                degree if degree % 5 == 0 => TICK_LENGTH_5_DEG,
-                _ => TICK_LENGTH_1_DEG,
-            };
-            let longitude = f64::from(degree);
-            (
-                wheel.point(wheel.band_inner, longitude),
-                wheel.point(wheel.band_inner - length, longitude),
-            )
-        })
-        .collect();
+    let ticks = degree_ticks(&wheel);
     let mut badges = Vec::new();
     let mut line_numbers = Vec::new();
     let aspects = (!chart.aspects.is_empty())
@@ -364,6 +374,24 @@ pub(crate) fn layout<'a>(chart: &'a Chart, theme: &Theme) -> Layout<'a> {
         show_legend: legend,
         numbered,
     }
+}
+
+fn degree_ticks(wheel: &WheelLayout) -> Vec<Segment> {
+    (0..360)
+        .map(|degree| {
+            let length = if degree % 10 == 0 {
+                TICK_LENGTH_10_DEG
+            } else if degree % 5 == 0 {
+                TICK_LENGTH_5_DEG
+            } else {
+                TICK_LENGTH_1_DEG
+            };
+            (
+                wheel.point(wheel.band_inner, f64::from(degree)),
+                wheel.point(wheel.band_inner - length, f64::from(degree)),
+            )
+        })
+        .collect()
 }
 
 fn display_labels(chart: &Chart) -> bool {
@@ -514,7 +542,7 @@ fn spread_axis_labels(
         label.position = position;
         let angular = (item.display - item.exact).abs().to_radians() * profile.axis_label;
         let radial = item.radius - profile.axis_label;
-        if angular.hypot(radial) > 28.0 + PLACEMENT_EPS {
+        if single_dense && angular.hypot(radial) > 28.0 + PLACEMENT_EPS {
             label.leader = Some((
                 wheel.point(profile.band_outer + 8.0, item.exact),
                 wheel.point(item.radius - 16.0, item.display),
@@ -576,6 +604,23 @@ fn search_axis_label(
         ticks,
         fixed,
     } = *context;
+    // Keep an isolated label on its own ray, just past its mark. Only spread
+    // it when another label occupies that nearest clear position.
+    if profile.canvas_side > profile.side && exact >= lower && exact <= upper {
+        for radial_step in 0..=80 {
+            let radius = profile.axis_label + f64::from(radial_step);
+            let (_, bounds) = axis_bounds(wheel, radius, exact, metrics);
+            if !profile.contains(bounds) {
+                break;
+            }
+            if axis_fits(profile, bounds, 0, &[], ticks, fixed) {
+                if axis_fits(profile, bounds, boxes.len(), boxes, ticks, fixed) {
+                    return Some((exact, radius));
+                }
+                break;
+            }
+        }
+    }
     let mut best = None;
     let mut best_distance = f64::INFINITY;
     for step in 0..=1440 {
@@ -591,7 +636,14 @@ fn search_axis_label(
         for radial_step in 0..=80 {
             let radial = f64::from(radial_step);
             let radius = profile.axis_label + radial;
-            let distance = angular.hypot(radial);
+            let distance = angular.hypot(
+                radial
+                    * if profile.canvas_side > profile.side {
+                        3.0
+                    } else {
+                        1.0
+                    },
+            );
             if distance >= best_distance - PLACEMENT_EPS {
                 break;
             }
@@ -693,6 +745,72 @@ impl BodyLayout<'_> {
     }
 }
 
+// Preserve eight degrees for ordinary neighbours and allow twelve after R.
+fn spread_single_retrograde(placements: &[&Placement], exact: &[f64]) -> Vec<f64> {
+    let n = exact.len();
+    if n < 2 {
+        return exact.to_vec();
+    }
+    let mut order: Vec<_> = (0..n).collect();
+    order.sort_by(|&a, &b| {
+        placements[a]
+            .longitude
+            .exact
+            .cmp(&placements[b].longitude.exact)
+            .then(a.cmp(&b))
+    });
+    let mut cut = 0;
+    let mut max_gap = -1.0;
+    for i in 0..n {
+        let gap = (exact[order[(i + 1) % n]] - exact[order[i]]).rem_euclid(360.0);
+        if gap > max_gap {
+            max_gap = gap;
+            cut = (i + 1) % n;
+        }
+    }
+    order.rotate_left(cut);
+    let mut targets = Vec::new();
+    let mut offsets = Vec::new();
+    let mut turn = 0.0;
+    let mut previous = exact[order[0]];
+    let mut offset = 0.0;
+    for (i, &id) in order.iter().enumerate() {
+        if i > 0 {
+            if exact[id] < previous {
+                turn += 360.0;
+            }
+            offset += if placements[order[i - 1]].retrograde {
+                12.0
+            } else {
+                MIN_GAP
+            };
+        }
+        targets.push(exact[id] + turn - offset);
+        offsets.push(offset);
+        previous = exact[id];
+    }
+    let projected = planets::project(&targets, 0.0);
+    let values: Vec<_> = projected.iter().zip(&offsets).map(|(v, o)| v + o).collect();
+    let seam_gap = if placements[*order.last().unwrap()].retrograde {
+        12.0
+    } else {
+        MIN_GAP
+    };
+    if values[0] + 360.0 - values[n - 1] < seam_gap - PLACEMENT_EPS {
+        return spread_by(exact, 12.0, |a, b| {
+            placements[a]
+                .longitude
+                .exact
+                .cmp(&placements[b].longitude.exact)
+        });
+    }
+    let mut result = vec![0.0; n];
+    for (i, id) in order.into_iter().enumerate() {
+        result[id] = values[i].rem_euclid(360.0);
+    }
+    result
+}
+
 impl<'a> Ring<'a> {
     fn new(
         source: &'a crate::Wheel,
@@ -739,7 +857,11 @@ impl<'a> Ring<'a> {
         let displays = if let Some(density) = multi {
             planets::spread(&placements, &exact, source, display, wheel, density, theme)
         } else {
-            spread_by(&exact, MIN_GAP, |a, b| position(a).cmp(position(b)))
+            if !display.degrees && display.retrograde && placements.iter().any(|p| p.retrograde) {
+                spread_single_retrograde(&placements, &exact)
+            } else {
+                spread_by(&exact, MIN_GAP, |a, b| position(a).cmp(position(b)))
+            }
         };
         for ((placement, display_longitude), longitude) in
             placements.into_iter().zip(displays).zip(exact)
@@ -783,6 +905,163 @@ impl<'a> Ring<'a> {
             });
         }
         ring
+    }
+
+    // Place the visible R after all glyphs, pointers and house strokes exist.
+    fn place_single_retrogrades(&mut self, theme: &Theme, wheel: &WheelLayout) {
+        let mut occupied: Vec<_> = self
+            .bodies
+            .iter()
+            .map(|body| body_box(body.placement.body, body.glyph, theme))
+            .collect();
+        let ticks = degree_ticks(wheel);
+        let mut markers: Vec<Point> = Vec::new();
+        let mut pointers = Vec::new();
+        for body in &self.bodies {
+            let mut previous = body.exact;
+            for step in 1..=24 {
+                let t = step as f64 / 24.0;
+                let u = 1.0 - t;
+                let at = (
+                    u * u * body.exact.0
+                        + 2.0 * u * t * body.control.0
+                        + t * t * body.pointer_end.0,
+                    u * u * body.exact.1
+                        + 2.0 * u * t * body.control.1
+                        + t * t * body.pointer_end.1,
+                );
+                pointers.push((previous, at));
+                previous = at;
+            }
+        }
+        // Connected retrograde neighbours share a side, including across 0°.
+        let n = self.bodies.len();
+        let mut group: Vec<usize> = (0..n).collect();
+        for i in 0..n {
+            for j in 0..i {
+                if self.bodies[i].placement.retrograde && self.bodies[j].placement.retrograde {
+                    let delta = (self.bodies[i].display - self.bodies[j].display + 180.0)
+                        .rem_euclid(360.0)
+                        - 180.0;
+                    if delta.abs() <= 14.0 + PLACEMENT_EPS {
+                        let from = group[i];
+                        let to = group[j];
+                        for g in &mut group {
+                            if *g == from {
+                                *g = to;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut left_group = vec![false; n];
+        for (i, body) in self
+            .bodies
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.placement.retrograde)
+        {
+            let ((_, _), (right, bottom)) = body_box(body.placement.body, body.glyph, theme);
+            let bounds = text_box((right + 4.5, bottom + 2.0), 8.0, theme.label_size);
+            let line_block = self
+                .houses
+                .iter()
+                .flat_map(|h| &h.lines)
+                .any(|line| segment_box_distance(line.segment, &bounds) < 1.0 - PLACEMENT_EPS);
+            let long_tick = ticks
+                .iter()
+                .step_by(10)
+                .any(|&line| segment_box_distance(line, &bounds) < 1.0 - PLACEMENT_EPS);
+            left_group[group[i]] |= line_block || long_tick;
+        }
+        for i in 0..self.bodies.len() {
+            if !self.bodies[i].placement.retrograde {
+                continue;
+            }
+            let glyph = self.bodies[i].glyph;
+            let ((left, _), (right, bottom)) =
+                body_box(self.bodies[i].placement.body, glyph, theme);
+            let on_left = left_group[group[i]];
+            let preferred = [(if on_left { left - 4.5 } else { right + 4.5 }, bottom + 2.0)];
+            let grid = (-28_i32..=28).flat_map(|dy| {
+                (-28_i32..=28)
+                    .map(move |dx| (glyph.0 + f64::from(dx) * 2.0, glyph.1 + f64::from(dy) * 2.0))
+            });
+            let mut best: Option<(usize, f64, Point)> = None;
+            for (index, at) in preferred.into_iter().chain(grid).enumerate() {
+                let bounds = text_box(at, 8.0, theme.label_size);
+                if (on_left && bounds.1 .0 > left) || (!on_left && bounds.0 .0 < right) {
+                    continue;
+                }
+                let distance = (at.0 - glyph.0).hypot(at.1 - glyph.1);
+                if index >= 1
+                    && best
+                        .as_ref()
+                        .is_some_and(|(c, d, _)| *c == 0 && distance >= *d)
+                {
+                    continue;
+                }
+                let mut conflicts = usize::from(self.bodies.iter().enumerate().any(|(j, body)| {
+                    j != i && (at.0 - body.glyph.0).hypot(at.1 - body.glyph.1) < distance + 2.0
+                }));
+                conflicts += usize::from(
+                    markers
+                        .iter()
+                        .any(|p| (at.0 - p.0).hypot(at.1 - p.1) < 18.0),
+                );
+                conflicts += usize::from(!ring_contains_text(
+                    bounds,
+                    self.inner + 1.0,
+                    self.track_outer - 1.0,
+                ));
+                conflicts += occupied
+                    .iter()
+                    .filter(|other| boxes_overlap(other, &bounds))
+                    .count();
+                conflicts += pointers
+                    .iter()
+                    .filter(|&&line| segment_box_distance(line, &bounds) < 1.0 - PLACEMENT_EPS)
+                    .count();
+                conflicts += self
+                    .houses
+                    .iter()
+                    .flat_map(|houses| &houses.lines)
+                    .filter(|line| {
+                        segment_box_distance(line.segment, &bounds) < 1.0 - PLACEMENT_EPS
+                    })
+                    .count();
+                let max_radius = [
+                    bounds.0,
+                    bounds.1,
+                    (bounds.0 .0, bounds.1 .1),
+                    (bounds.1 .0, bounds.0 .1),
+                ]
+                .iter()
+                .map(|p| (p.0 - CENTER).hypot(p.1 - CENTER))
+                .fold(0.0, f64::max);
+                if max_radius >= wheel.band_inner - TICK_LENGTH_10_DEG - 1.0 {
+                    conflicts += 1000
+                        * usize::from(ticks.iter().any(|&line| {
+                            segment_box_distance(line, &bounds) < 1.0 - PLACEMENT_EPS
+                        }));
+                }
+                if index == 0 && conflicts == 0 {
+                    best = Some((0, distance, at));
+                    break;
+                }
+                if best
+                    .as_ref()
+                    .is_none_or(|(c, d, _)| conflicts < *c || (conflicts == *c && distance < *d))
+                {
+                    best = Some((conflicts, distance, at));
+                }
+            }
+            let at = best.expect("retrograde candidate grid is nonempty").2;
+            self.bodies[i].retrograde = Some(at);
+            occupied.push(text_box(at, 8.0, theme.label_size));
+            markers.push(at);
+        }
     }
 
     fn number_at(&self, angle: f64) -> Point {
@@ -1745,7 +2024,7 @@ mod tests {
                         let gap = (bounds.0 .0 - glyph_right)
                             .max(glyph_left - bounds.1 .0)
                             .max(0.0);
-                        assert!((gap - 2.0).abs() < 1e-8);
+                        assert!((0.5 - 1e-8..=2.0 + 1e-8).contains(&gap));
                         assert_eq!(
                             point_box_distance(retrograde, &body.glyph_footprint(&theme)),
                             0.0
@@ -1776,6 +2055,140 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn isolated_retrograde_prefers_lower_right() {
+        let chart = parse("settings\ndegrees off\nend\nchart as A\nSUN 0 R\nend").unwrap();
+        let result = layout(&chart, &NEOREGUL_GOLD);
+        let body = &result.rings[0].bodies[0];
+        let (_, (right, bottom)) = body_box(body.placement.body, body.glyph, &NEOREGUL_GOLD);
+        assert_eq!(body.retrograde, Some((right + 4.5, bottom + 2.0)));
+    }
+
+    #[test]
+    fn single_retrograde_clears_all_scale_ticks_at_every_rotation() {
+        for density in ["", "density dense\n", "density compact\n"] {
+            for degree in 0..360 {
+                let source = format!("settings\n{density}degrees off\norient asc A\nend\nchart as A\nASC {degree}\nURANUS 276 R\nNEPTUNE 282 R\nSATURN 289 R\nend\n");
+                let chart = parse(&source).unwrap();
+                let result = layout(&chart, &NEOREGUL_GOLD);
+                let mut side = None;
+                for body in &result.rings[0].bodies {
+                    let at = body.retrograde.expect("R remains visible");
+                    let current_side = at.0 < body.glyph.0;
+                    if let Some(first) = side {
+                        assert_eq!(current_side, first, "{density} {degree}°");
+                    }
+                    side = Some(current_side);
+                    let bounds = text_box(
+                        body.retrograde.expect("R remains visible"),
+                        8.0,
+                        NEOREGUL_GOLD.label_size,
+                    );
+                    assert!(result.ticks.iter().all(|&tick| segment_box_distance(tick, &bounds) >= 1.0 - PLACEMENT_EPS), "{density} {degree}°: {bounds:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn clustered_single_retrogrades_clear_planets_and_each_other() {
+        for density in ["", "density dense\n", "density compact\n"] {
+            let source = format!("settings\n{density}degrees off\nend\nchart as A\nURANUS 276 R\nNEPTUNE 282 R\nSATURN 289 R\nend\n");
+            let chart = parse(&source).unwrap();
+            let result = layout(&chart, &NEOREGUL_GOLD);
+            let ring = &result.rings[0];
+            let mut placed = Vec::new();
+            for body in &ring.bodies {
+                let at = body.retrograde.expect("every R must remain visible");
+                let bounds = text_box(at, 8.0, NEOREGUL_GOLD.label_size);
+                assert!(
+                    ring_contains_text(bounds, ring.inner + 1.0, ring.track_outer - 1.0),
+                    "{density}"
+                );
+                assert!(
+                    ring.bodies.iter().all(|other| !boxes_overlap(
+                        &bounds,
+                        &body_box(other.placement.body, other.glyph, &NEOREGUL_GOLD)
+                    )),
+                    "{density}"
+                );
+                assert!(
+                    placed.iter().all(|other| !boxes_overlap(&bounds, other)),
+                    "{density}"
+                );
+                let distance = (at.0 - body.glyph.0).hypot(at.1 - body.glyph.1);
+                assert!(
+                    ring.bodies
+                        .iter()
+                        .filter(|other| other.placement.body != body.placement.body)
+                        .all(|other| (at.0 - other.glyph.0).hypot(at.1 - other.glyph.1)
+                            >= distance + 2.0 - PLACEMENT_EPS),
+                    "{density}"
+                );
+                assert!(
+                    ring.houses
+                        .iter()
+                        .flat_map(|house| &house.lines)
+                        .all(|line| segment_box_distance(line.segment, &bounds)
+                            >= 1.0 - PLACEMENT_EPS)
+                );
+                for other in &ring.bodies {
+                    let mut previous = other.exact;
+                    for step in 1..=24 {
+                        let t = step as f64 / 24.0;
+                        let u = 1.0 - t;
+                        let at = (
+                            u * u * other.exact.0
+                                + 2.0 * u * t * other.control.0
+                                + t * t * other.pointer_end.0,
+                            u * u * other.exact.1
+                                + 2.0 * u * t * other.control.1
+                                + t * t * other.pointer_end.1,
+                        );
+                        assert!(
+                            segment_box_distance((previous, at), &bounds) >= 1.0 - PLACEMENT_EPS,
+                            "{density}"
+                        );
+                        previous = at;
+                    }
+                }
+                placed.push(bounds);
+            }
+        }
+    }
+
+    #[test]
+    fn retrograde_fallback_remains_visible_without_ring_space() {
+        let chart = parse("settings\ndegrees off\nend\nchart as A\nSUN 0 R\nend").unwrap();
+        let mut result = layout(&chart, &NEOREGUL_GOLD);
+        let ring = &mut result.rings[0];
+        ring.inner = ring.track_outer + 1.0;
+        ring.place_single_retrogrades(&NEOREGUL_GOLD, &result.wheel);
+        let first = ring.bodies[0].retrograde.expect("fallback retains R");
+        assert!(!ring_contains_text(
+            text_box(first, 8.0, NEOREGUL_GOLD.label_size),
+            ring.inner + 1.0,
+            ring.track_outer - 1.0
+        ));
+        ring.place_single_retrogrades(&NEOREGUL_GOLD, &result.wheel);
+        assert_eq!(ring.bodies[0].retrograde, Some(first));
+    }
+
+    #[test]
+    fn crowded_single_chart_never_drops_retrogrades() {
+        let source = "settings\ndegrees off\nend\nchart as A\nSUN 0 R\nLUN 0 R\nMER 0 R\nVEN 0 R\nMAR 0 R\nJUP 0 R\nSAT 0 R\nURA 0 R\nNEP 0 R\nPLU 0 R\nend";
+        let chart = parse(source).unwrap();
+        let result = layout(&chart, &NEOREGUL_GOLD);
+        assert_eq!(
+            result.rings[0]
+                .bodies
+                .iter()
+                .filter(|body| body.retrograde.is_some())
+                .count(),
+            10
+        );
     }
 
     #[test]
@@ -2075,11 +2488,11 @@ mod several_charts {
                 }
                 let chart = parse(&source).unwrap();
                 let result = layout(&chart, &crate::theme::NEOREGUL_GOLD);
-                let profile = Profile::new(density);
+                let profile = Profile::multi(density);
                 let compact = density == Density::Compact;
                 let margin = if compact { 4.0 } else { 8.0 };
-                let left = CENTER - profile.side / 2.0 + margin;
-                let right = CENTER + profile.side / 2.0 - margin;
+                let left = CENTER - profile.canvas_side / 2.0 + margin;
+                let right = CENTER + profile.canvas_side / 2.0 - margin;
                 let mut labels = Vec::new();
                 for ring in &result.rings {
                     let houses = ring.houses.as_ref().unwrap();
@@ -2099,7 +2512,11 @@ mod several_charts {
                         ];
                         radii.sort_by(f64::total_cmp);
                         assert!((radii[0] - (profile.band_outer + 2.0)).abs() < 1e-8);
-                        assert!((radii[1] - (profile.band_outer + 8.0)).abs() < 1e-8);
+                        assert!(
+                            (radii[1] - (profile.band_outer + if compact { 14.0 } else { 22.0 }))
+                                .abs()
+                                < 1e-8
+                        );
                     }
                     for label in houses.labels.iter().filter(|label| label.axis) {
                         let bounds = label.bounds();
@@ -2217,61 +2634,134 @@ mod several_charts {
     #[test]
     fn axis_labels_fit_at_every_degree_and_ring_count() {
         for (density, name) in [(Density::Dense, "dense"), (Density::Compact, "compact")] {
-            let profile = Profile::new(density);
-            for degree in 0..360 {
-                let mut source = format!("settings\ndensity {name}\nlegend off\nend\n");
-                for (i, id) in ["A", "B", "C", "D"].into_iter().enumerate() {
-                    // Coincident axes put the first and last labels of a group under pressure.
-                    source.push_str(&format!(
-                        "chart as {id}\nASC {degree}\nMC {}\nend\n",
-                        (degree + 90) % 360
-                    ));
-                    let chart = parse(&source).unwrap();
-                    let result = layout(&chart, &crate::theme::NEOREGUL_GOLD);
-                    let houses = result
-                        .rings
-                        .iter()
-                        .filter_map(|r| r.houses.as_ref())
-                        .collect::<Vec<_>>();
-                    assert_eq!(houses.len(), i + 1);
-                    let mut placed = Vec::new();
-                    for house in &houses {
-                        assert_eq!(house.labels.len(), 4);
-                        for label in &house.labels {
-                            let bounds = label.bounds();
-                            let info = || {
-                                format!(
-                                    "{name} {} charts, {degree}° {} {bounds:?}",
-                                    i + 1,
-                                    label.name
-                                )
-                            };
-                            assert!(profile.contains(bounds), "{}", info());
+            for near in [false, true] {
+                for degree in 0..360 {
+                    let mut source = format!("settings\ndensity {name}\nlegend off\nend\n");
+                    for (i, id) in ["A", "B", "C", "D"].into_iter().enumerate() {
+                        let axis = (degree + if near { i } else { 0 }) % 360;
+                        source.push_str(&format!(
+                            "chart as {id}\nASC {axis}\nMC {}\nend\n",
+                            (axis + 90) % 360
+                        ));
+                        let chart = parse(&source).unwrap();
+                        let result = layout(&chart, &crate::theme::NEOREGUL_GOLD);
+                        let profile = if i == 0 {
+                            Profile::new(density)
+                        } else {
+                            Profile::multi(density)
+                        };
+                        if i > 0 {
+                            let mut ordered = Vec::new();
+                            for (ring_index, ring) in result.rings.iter().enumerate() {
+                                let axis = (degree + if near { ring_index } else { 0 }) % 360;
+                                for (label_index, label) in
+                                    ring.houses.iter().flat_map(|h| &h.labels).enumerate()
+                                {
+                                    let offset = match label.name {
+                                        "Asc" => 0,
+                                        "MC" => 90,
+                                        "Dsc" => 180,
+                                        "IC" => 270,
+                                        _ => unreachable!(),
+                                    };
+                                    ordered.push((
+                                        (axis + offset) % 360,
+                                        ring_index,
+                                        label_index,
+                                        label.longitude,
+                                    ));
+                                }
+                            }
+                            ordered.sort_by_key(|entry| (entry.0, entry.1, entry.2));
+                            let descents = (0..ordered.len())
+                                .filter(|&j| {
+                                    ordered[(j + 1) % ordered.len()].3 + EPS < ordered[j].3
+                                })
+                                .count();
                             assert!(
-                                point_box_distance(result.center, &bounds)
-                                    >= profile.band_outer + 2. - EPS,
-                                "{}",
-                                info()
+                                descents <= 1,
+                                "{name} {} charts, {degree}°, near={near}: {ordered:?}",
+                                i + 1
                             );
-                            for line in houses.iter().flat_map(|h| &h.lines) {
-                                if let Some(AxisMarker::Arrow { tip, base: (a, b) }) = line.marker {
-                                    for edge in [(tip, a), (a, b), (b, tip)] {
+                        }
+                        let houses = result
+                            .rings
+                            .iter()
+                            .filter_map(|r| r.houses.as_ref())
+                            .collect::<Vec<_>>();
+                        assert_eq!(houses.len(), i + 1);
+                        let mut placed = Vec::new();
+                        for house in &houses {
+                            assert_eq!(house.labels.len(), 4);
+                            for label in &house.labels {
+                                let bounds = label.bounds();
+                                let info = || {
+                                    format!(
+                                        "{name} {} charts, {degree}° {} {bounds:?}",
+                                        i + 1,
+                                        label.name
+                                    )
+                                };
+                                assert!(profile.contains(bounds), "{}", info());
+                                assert!(
+                                    point_box_distance(result.center, &bounds)
+                                        >= profile.band_outer + 2. - EPS,
+                                    "{}",
+                                    info()
+                                );
+                                for line in houses.iter().flat_map(|h| &h.lines) {
+                                    if let Some(extension) = line.extension {
                                         assert!(
-                                            segment_box_distance(edge, &bounds) >= 1. - EPS,
+                                            segment_box_distance(extension, &bounds) >= 2.0 - EPS,
                                             "{}",
                                             info()
                                         );
                                     }
+                                    if let Some(AxisMarker::Arrow { tip, base: (a, b) }) =
+                                        line.marker
+                                    {
+                                        for edge in [(tip, a), (a, b), (b, tip)] {
+                                            assert!(
+                                                segment_box_distance(edge, &bounds) >= 1. - EPS,
+                                                "{}",
+                                                info()
+                                            );
+                                        }
+                                    }
                                 }
+                                assert!(
+                                    !placed.iter().any(|other| boxes_overlap(&bounds, other)),
+                                    "{}",
+                                    info()
+                                );
+                                placed.push(bounds);
                             }
-                            assert!(
-                                !placed.iter().any(|other| boxes_overlap(&bounds, other)),
-                                "{}",
-                                info()
-                            );
-                            placed.push(bounds);
                         }
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn isolated_multi_axis_labels_stay_on_the_tick_at_every_degree() {
+        for density in ["dense", "compact"] {
+            for degree in 0..360 {
+                let source = format!("settings\ndensity {density}\nlegend off\nend\nchart as A\nASC {degree}\nend\nchart as B\nend\n");
+                let chart = parse(&source).unwrap();
+                let result = layout(&chart, &crate::theme::NEOREGUL_GOLD);
+                for label in &result.rings[0].houses.as_ref().unwrap().labels {
+                    let exact = if label.name == "Asc" {
+                        degree
+                    } else {
+                        (degree + 180) % 360
+                    };
+                    assert!(
+                        (label.longitude - exact as f64).abs() < EPS,
+                        "{density} {degree} {}",
+                        label.name
+                    );
+                    assert!(label.leader.is_none());
                 }
             }
         }

@@ -88,8 +88,10 @@ fn check_file(path: &Path, invalid: bool, bless: bool) -> Result<(), String> {
             .map_err(|error| format!("cannot write {}: {error}", expected_path.display()));
     }
 
-    let expected = fs::read(&expected_path)
-        .map_err(|error| format!("cannot read {}: {error}", expected_path.display()))?;
+    let expected = fs::read_to_string(&expected_path)
+        .map_err(|error| format!("cannot read {}: {error}", expected_path.display()))?
+        .replace("\r\n", "\n")
+        .into_bytes();
     if expected != actual.as_bytes() {
         let diff = if invalid {
             diagnostic_diff(&expected, &actual)
@@ -158,4 +160,12 @@ fn single_chart_forms_render_identically() {
         include_str!("../../../spec/conformance/v0.4/valid/theme-classic-cosmogram.nrchart");
     let full = include_str!("../../../spec/conformance/v0.5/valid/single-full.nrchart");
     assert_eq!(render(full).unwrap(), render(short).unwrap());
+}
+
+#[test]
+fn single_chart_with_degrees_matches_081_reference() {
+    let source = include_str!("../../../spec/conformance/v0.4/valid/retrograde.nrchart");
+    let reference =
+        include_str!("../../../spec/conformance/v0.4/valid/retrograde.svg").replace("\r\n", "\n");
+    assert_eq!(render(source).unwrap().as_bytes(), reference.as_bytes());
 }

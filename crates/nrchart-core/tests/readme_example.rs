@@ -71,7 +71,7 @@ fn readme_code_block_matches_example_source() {
             .unwrap_or(text)
     }
     assert_eq!(
-        without_final_newline(&block),
-        without_final_newline(example)
+        without_final_newline(&block).replace("\r\n", "\n"),
+        without_final_newline(example).replace("\r\n", "\n")
     );
 }
