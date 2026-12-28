@@ -273,7 +273,6 @@ fn write_chart(svg: &mut String, chart: &Chart, layout: &Layout, theme: &Theme) 
                 theme,
                 &suffix,
                 multi_dense.then_some(ring.accent),
-                dense && !multi_dense,
             )?;
         }
         if !ring.bodies.is_empty() {

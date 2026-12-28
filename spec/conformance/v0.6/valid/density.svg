@@ -440,17 +440,17 @@
 <line x1="173.48" y1="288.93" x2="108.73" y2="283.27"/>
 </g>
 <g fill="#FFCE64" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="10" text-anchor="middle">
-<text x="62.44" y="289.47" textLength="28" lengthAdjust="spacingAndGlyphs">Asc<tspan font-size="10" baseline-shift="5">0</tspan></text>
-<text x="537.86" y="295.69" textLength="28" lengthAdjust="spacingAndGlyphs">Dsc<tspan font-size="10" baseline-shift="5">0</tspan></text>
-<text x="258.5" y="68.63" textLength="28" lengthAdjust="spacingAndGlyphs">MC<tspan font-size="10" baseline-shift="5">10</tspan></text>
-<text x="340.6" y="546.63" textLength="28" lengthAdjust="spacingAndGlyphs">IC<tspan font-size="10" baseline-shift="5">10</tspan></text>
+<text x="62.58" y="289.4">Asc<tspan font-size="10" baseline-shift="5">0</tspan></text>
+<text x="537.77" y="316.38">Dsc<tspan font-size="10" baseline-shift="5">0</tspan></text>
+<text x="259.36" y="69.47">MC<tspan font-size="10" baseline-shift="5">10</tspan></text>
+<text x="340.64" y="542.53">IC<tspan font-size="10" baseline-shift="5">10</tspan></text>
 <text x="169.34" y="344.2">I</text>
 <text x="216.6" y="411.69">II</text>
 <text x="288.06" y="439.48">III</text>
 <text x="368.5" y="421.65">IV</text>
 <text x="426.57" y="355.43">V</text>
-<text x="432.57" y="261.2">VII</text>
-<text x="387.05" y="189.55">VIII</text>
+<text x="430.66" y="261.8">VII</text>
+<text x="383.4" y="194.31">VIII</text>
 <text x="311.94" y="166.52">IX</text>
 <text x="231.5" y="184.35">X</text>
 <text x="173.43" y="250.57">XI</text>

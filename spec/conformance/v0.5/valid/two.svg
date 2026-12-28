@@ -454,22 +454,28 @@
 <line x1="133.83" y1="133.83" x2="86.45" y2="86.45"/>
 </g>
 <g fill="#905300" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="10" text-anchor="middle">
-<text x="-61.12" y="340.89" textLength="28" lengthAdjust="spacingAndGlyphs">Asc<tspan font-size="10" baseline-shift="5">17</tspan></text>
-<text x="661.29" y="281.37" textLength="28" lengthAdjust="spacingAndGlyphs">Dsc<tspan font-size="10" baseline-shift="5">17</tspan></text>
-<text x="361.99" y="-53.67" textLength="28" lengthAdjust="spacingAndGlyphs">MC<tspan font-size="10" baseline-shift="5">5</tspan></text>
-<text x="238.4" y="668.84" textLength="28" lengthAdjust="spacingAndGlyphs">IC<tspan font-size="10" baseline-shift="5">5</tspan></text>
+<g stroke="#905300" stroke-width="0.6" fill="none">
+<line x1="-53.71" y1="314.41" x2="-44.38" y2="356.6"/>
+</g>
+<text x="-60.17" y="365.19">Asc<tspan font-size="10" baseline-shift="5">17</tspan></text>
+<g stroke="#905300" stroke-width="0.6" fill="none">
+<line x1="653.71" y1="285.59" x2="644.05" y2="235.72"/>
+</g>
+<text x="659.77" y="238.78">Dsc<tspan font-size="10" baseline-shift="5">17</tspan></text>
+<text x="360.6" y="-52.92">MC<tspan font-size="10" baseline-shift="5">5</tspan></text>
+<text x="239.4" y="664.92">IC<tspan font-size="10" baseline-shift="5">5</tspan></text>
 <text x="55" y="303">I</text>
 <text x="87.82" y="425.5">II</text>
-<text x="176.5" y="516.91">III</text>
+<text x="177.5" y="515.18">III</text>
 <text x="300" y="548">IV</text>
 <text x="422.5" y="515.18">V</text>
 <text x="512.18" y="425.5">VI</text>
-<text x="547" y="303">VII</text>
-<text x="517.37" y="177.5">VIII</text>
+<text x="545" y="303">VII</text>
+<text x="512.18" y="180.5">VIII</text>
 <text x="422.5" y="90.82">IX</text>
 <text x="300" y="58">X</text>
 <text x="177.5" y="90.82">XI</text>
-<text x="86.09" y="179.5">XII</text>
+<text x="87.82" y="180.5">XII</text>
 </g>
 </g>
 <g stroke="#905300" stroke-width="0.85">

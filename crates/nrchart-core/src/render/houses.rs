@@ -8,7 +8,6 @@ pub(super) fn write_houses(
     theme: &Theme,
     suffix: &str,
     accent: Option<&str>,
-    single_dense: bool,
 ) -> fmt::Result {
     writeln!(svg, r#"<g id="houses{suffix}" fill="none">"#)?;
 
@@ -93,11 +92,7 @@ pub(super) fn write_houses(
             line(svg, from, to)?;
             writeln!(svg, "</g>")?;
         }
-        write!(svg, r#"<text x="{}" y="{}""#, Number(x), Number(y))?;
-        if single_dense || (accent.is_some() && label.axis) {
-            write!(svg, r#" textLength="28" lengthAdjust="spacingAndGlyphs""#)?;
-        }
-        write!(svg, ">{name}")?;
+        write!(svg, r#"<text x="{}" y="{}">{name}"#, Number(x), Number(y))?;
         if let Some(degree) = label.degree {
             write!(
                 svg,

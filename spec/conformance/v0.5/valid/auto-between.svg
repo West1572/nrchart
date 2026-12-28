@@ -408,8 +408,14 @@
 <line x1="648" y1="300" x2="654" y2="300"/>
 </g>
 <g fill="#000000" font-family="Arial, sans-serif" font-size="10" text-anchor="middle">
-<text x="-61.72" y="289.79" textLength="28" lengthAdjust="spacingAndGlyphs">Asc<tspan font-size="10" baseline-shift="5">17</tspan></text>
-<text x="661.88" y="294.52" textLength="28" lengthAdjust="spacingAndGlyphs">Dsc<tspan font-size="10" baseline-shift="5">17</tspan></text>
+<g stroke="#000000" stroke-width="0.6" fill="none">
+<line x1="-54" y1="300" x2="-44.46" y2="243.9"/>
+</g>
+<text x="-60.25" y="247.33">Asc<tspan font-size="10" baseline-shift="5">17</tspan></text>
+<g stroke="#000000" stroke-width="0.6" fill="none">
+<line x1="654" y1="300" x2="644.14" y2="363.78"/>
+</g>
+<text x="659.87" y="372.7">Dsc<tspan font-size="10" baseline-shift="5">17</tspan></text>
 </g>
 </g>
 <g stroke="#000000" stroke-width="1">
@@ -434,8 +440,8 @@
 <line x1="-32.79" y1="198.25" x2="-38.53" y2="196.5"/>
 </g>
 <g fill="#000000" font-family="Arial, sans-serif" font-size="10" text-anchor="middle">
-<text x="654.76" y="409.09" textLength="28" lengthAdjust="spacingAndGlyphs">Asc<tspan font-size="10" baseline-shift="5">0</tspan></text>
-<text x="-48.58" y="192.42" textLength="28" lengthAdjust="spacingAndGlyphs">Dsc<tspan font-size="10" baseline-shift="5">0</tspan></text>
+<text x="653.34" y="412.34">Asc<tspan font-size="10" baseline-shift="5">0</tspan></text>
+<text x="-53.34" y="199.66">Dsc<tspan font-size="10" baseline-shift="5">0</tspan></text>
 </g>
 </g>
 <g stroke="#000000" stroke-width="1">

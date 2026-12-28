@@ -304,8 +304,13 @@ impl WheelBuilder {
                 Key::Lilith
             }
             WheelSetting::Number(n) => {
-                w.number = Some(n);
-                self.number_origin = Some(at);
+                if (1..=4).contains(&n) {
+                    w.number = Some(n);
+                    self.number_origin = Some(at);
+                } else {
+                    self.scope
+                        .error(at, Part::Value, ErrorKind::InvalidNumber(n));
+                }
                 Key::Number
             }
             WheelSetting::Display(k, v) => {

@@ -102,6 +102,15 @@ struct Profile {
 }
 
 impl Profile {
+    fn contains(self, bounds: TextBox) -> bool {
+        let margin = if self.side == 512.0 { 4.0 } else { 8.0 };
+        let extent = self.side / 2. - margin + PLACEMENT_EPS;
+        bounds.0 .0 >= CENTER - extent
+            && bounds.1 .0 <= CENTER + extent
+            && bounds.0 .1 >= CENTER - extent
+            && bounds.1 .1 <= CENTER + extent
+    }
+
     fn new(density: Density) -> Self {
         match density {
             Density::Dense => Self {
@@ -366,6 +375,7 @@ fn display_labels(chart: &Chart) -> bool {
 const PLACEMENT_EPS: f64 = 1e-8;
 
 struct AxisItem {
+    metrics: houses::LabelMetrics,
     ring: usize,
     label: usize,
     exact: f64,
@@ -411,6 +421,7 @@ fn spread_axis_labels(
             .filter(|(_, label)| label.axis || single_dense)
         {
             items.push(AxisItem {
+                metrics: label.metrics(),
                 ring: ring_index,
                 label: label_index,
                 exact: label.longitude.rem_euclid(360.0),
@@ -476,16 +487,30 @@ fn spread_axis_labels(
         } else {
             items[0].display + 360.0
         };
-        let (_, _, display, radius) =
-            search_axis_label(items[index].exact, lower, upper, &boxes, &context);
+        let item = &items[index];
+        let search = |lo, hi, ctx: &AxisContext| {
+            search_axis_label(item.exact, item.metrics, lo, hi, &boxes, ctx)
+        };
+        let full_turn = |ctx: &AxisContext| search(f64::NEG_INFINITY, f64::INFINITY, ctx);
+        let (display, radius) = search(lower, upper, &context)
+            // A tightly packed group can exhaust the ordered interval.
+            .or_else(|| full_turn(&context))
+            // A custom theme can make a marker larger than the canvas.
+            .or_else(|| {
+                full_turn(&AxisContext {
+                    fixed: &[],
+                    ..context
+                })
+            })
+            .expect("free label space outside the zodiac");
         items[index].display = display;
         items[index].radius = radius;
-        boxes.push(axis_bounds(wheel, radius, display).1);
+        boxes.push(axis_bounds(wheel, radius, display, items[index].metrics).1);
     }
 
     for item in items {
         let label = &mut rings[item.ring].houses.as_mut().expect("axis house").labels[item.label];
-        let (position, _) = axis_bounds(wheel, item.radius, item.display);
+        let (position, _) = axis_bounds(wheel, item.radius, item.display, item.metrics);
         label.position = position;
         let angular = (item.display - item.exact).abs().to_radians() * profile.axis_label;
         let radial = item.radius - profile.axis_label;
@@ -499,47 +524,35 @@ fn spread_axis_labels(
     }
 }
 
-fn axis_bounds(wheel: &WheelLayout, radius: f64, longitude: f64) -> (Point, TextBox) {
+fn axis_bounds(
+    wheel: &WheelLayout,
+    radius: f64,
+    longitude: f64,
+    metrics: houses::LabelMetrics,
+) -> (Point, TextBox) {
     let (x, y) = wheel.point(radius, longitude);
-    let position = (x, y + 4.0);
-    (position, text_box(position, 28.0, 18.0))
+    let position = (x, y + (metrics.ascent - 2.) / 2.);
+    (position, text_box(position, metrics.width, metrics.ascent))
 }
 
-fn axis_score(
+fn axis_fits(
     profile: Profile,
     bounds: TextBox,
     index: usize,
     boxes: &[TextBox],
     ticks: &[Segment],
     fixed: &[TextBox],
-) -> usize {
-    let margin = if profile.side == 512.0 { 4.0 } else { 8.0 };
-    let left = CENTER - profile.side / 2.0 + margin;
-    let right = CENTER + profile.side / 2.0 - margin;
-    let mut score = usize::from(
-        bounds.0 .0 < left - PLACEMENT_EPS
-            || bounds.1 .0 > right + PLACEMENT_EPS
-            || bounds.0 .1 < left - PLACEMENT_EPS
-            || bounds.1 .1 > right + PLACEMENT_EPS,
-    );
-    score += usize::from(
-        point_box_distance((CENTER, CENTER), &bounds) < profile.band_outer + 1.0 - PLACEMENT_EPS,
-    );
-    score += ticks
-        .iter()
-        .filter(|&&segment| segment_box_distance(segment, &bounds) < 2.0 - PLACEMENT_EPS)
-        .count();
-    score += fixed
-        .iter()
-        .chain(
-            boxes
-                .iter()
-                .enumerate()
-                .filter_map(|(other, bounds)| (other != index).then_some(bounds)),
-        )
-        .filter(|other| boxes_overlap(&bounds, other))
-        .count();
-    score
+) -> bool {
+    profile.contains(bounds)
+        && point_box_distance((CENTER, CENTER), &bounds) >= profile.band_outer + 2. - PLACEMENT_EPS
+        && !fixed.iter().any(|other| boxes_overlap(&bounds, other))
+        && !boxes
+            .iter()
+            .enumerate()
+            .any(|(i, other)| i != index && boxes_overlap(&bounds, other))
+        && ticks
+            .iter()
+            .all(|&segment| segment_box_distance(segment, &bounds) >= 2. - PLACEMENT_EPS)
 }
 
 struct AxisContext<'a> {
@@ -551,11 +564,12 @@ struct AxisContext<'a> {
 
 fn search_axis_label(
     exact: f64,
+    metrics: houses::LabelMetrics,
     lower: f64,
     upper: f64,
     boxes: &[TextBox],
     context: &AxisContext,
-) -> (usize, f64, f64, f64) {
+) -> Option<(f64, f64)> {
     let AxisContext {
         wheel,
         profile,
@@ -563,44 +577,37 @@ fn search_axis_label(
         fixed,
     } = *context;
     let mut best = None;
+    let mut best_distance = f64::INFINITY;
     for step in 0..=1440 {
         let offset = ((step + 1) / 2) as f64 / 4.0;
+        let angular = offset.to_radians() * profile.axis_label;
+        if angular >= best_distance - PLACEMENT_EPS {
+            break;
+        }
         let display = exact + if step % 2 == 1 { -offset } else { offset };
         if display < lower - PLACEMENT_EPS || display > upper + PLACEMENT_EPS {
             continue;
-        }
-        let angular = offset.to_radians() * profile.axis_label;
-        if best.is_some_and(|(score, distance, _, _): (usize, f64, f64, f64)| {
-            score == 0 && angular > distance + PLACEMENT_EPS
-        }) {
-            break;
         }
         for radial_step in 0..=80 {
             let radial = f64::from(radial_step);
             let radius = profile.axis_label + radial;
             let distance = angular.hypot(radial);
-            if best.is_some_and(|(score, best_distance, _, _): (usize, f64, f64, f64)| {
-                score == 0 && distance > best_distance + PLACEMENT_EPS
-            }) {
+            if distance >= best_distance - PLACEMENT_EPS {
                 break;
             }
-            let (_, bounds) = axis_bounds(wheel, radius, display);
-            let score = axis_score(profile, bounds, boxes.len(), boxes, ticks, fixed);
-            let replace = best.is_none_or(
-                |(best_score, best_distance, _, _): (usize, f64, f64, f64)| {
-                    score < best_score
-                        || (score == best_score && distance < best_distance - PLACEMENT_EPS)
-                },
-            );
-            if replace {
-                best = Some((score, distance, display, radius));
+            let (_, bounds) = axis_bounds(wheel, radius, display, metrics);
+            // The box only moves farther out along this ray.
+            if !profile.contains(bounds) {
+                break;
             }
-            if score == 0 {
+            if axis_fits(profile, bounds, boxes.len(), boxes, ticks, fixed) {
+                best = Some((display, radius));
+                best_distance = distance;
                 break;
             }
         }
     }
-    best.expect("at least one ordered axis candidate")
+    best
 }
 
 fn segment_box_distance((from, to): Segment, bounds: &TextBox) -> f64 {
@@ -796,11 +803,7 @@ impl<'a> Ring<'a> {
             .houses
             .iter()
             .flat_map(|h| &h.labels)
-            .filter(|label| {
-                !label.axis
-                    && (p.0 - label.position.0).hypot(p.1 - label.position.1)
-                        < self.number_size + 9.0 - PLACEMENT_EPS
-            })
+            .filter(|label| !label.axis && label.touches_badge(p, self.number_size))
             .count();
         conflicts += self
             .bodies
@@ -872,9 +875,7 @@ impl<'a> Ring<'a> {
 
     fn house_label_conflicts(&self, label: &houses::Label, theme: &Theme) -> bool {
         let houses = self.houses.as_ref().expect("house label");
-        let width = label.name.chars().count() as f64 * 7.0
-            + if label.degree.is_some() { 10.0 } else { 0.0 };
-        let own = text_box(label.position, width, 10.0);
+        let own = label.bounds();
         if !ring_contains_text(own, self.inner, self.outer)
             || houses
                 .lines
@@ -888,16 +889,7 @@ impl<'a> Ring<'a> {
             return true;
         }
         if houses.labels.iter().any(|other| {
-            other.name != label.name
-                && !other.axis
-                && boxes_overlap(
-                    &own,
-                    &text_box(
-                        other.position,
-                        other.name.chars().count() as f64 * 7.0,
-                        10.0,
-                    ),
-                )
+            other.name != label.name && !other.axis && boxes_overlap(&own, &other.bounds())
         }) {
             return true;
         }
@@ -1010,11 +1002,9 @@ fn place_ring_numbers(rings: &mut [Ring], theme: &Theme) {
             }
             let badge = ring.number_at(angle);
             if let Some(houses) = &mut ring.houses {
-                houses.labels.retain(|label| {
-                    label.axis
-                        || (badge.0 - label.position.0).hypot(badge.1 - label.position.1)
-                            >= ring.number_size + 9.0 - PLACEMENT_EPS
-                });
+                houses
+                    .labels
+                    .retain(|label| label.axis || !label.touches_badge(badge, ring.number_size));
             }
             angle = directions()
                 .find(|&candidate| ring.number_fits(candidate, theme))
@@ -1793,7 +1783,12 @@ mod tests {
         let profile = Profile::new(Density::Dense);
         let wheel = WheelLayout::DEFAULT;
         // At zero degrees the left edge is exactly on the canvas margin.
-        let (_, ((left, top), (right, bottom))) = axis_bounds(&wheel, profile.axis_label, 0.);
+        let metrics = houses::LabelMetrics {
+            width: 28.,
+            ascent: 14.,
+        };
+        let (_, ((left, top), (right, bottom))) =
+            axis_bounds(&wheel, profile.axis_label, 0., metrics);
         for delta in [-1e-9, 0., 1e-9] {
             let ticks = [((right + 2. + delta, top), (right + 2. + delta, bottom))];
             let fixed = [((left, bottom + delta), (right, bottom + 20.))];
@@ -1805,20 +1800,24 @@ mod tests {
                 fixed: &fixed,
             };
             let shifted = ((left + delta, top), (right + delta, bottom));
+            assert!(axis_fits(
+                profile,
+                shifted,
+                boxes.len(),
+                &boxes,
+                &ticks,
+                &fixed
+            ));
             assert_eq!(
-                axis_score(profile, shifted, boxes.len(), &boxes, &ticks, &fixed),
-                0
+                search_axis_label(0., metrics, delta, 360., &boxes, &context),
+                Some((0., profile.axis_label))
             );
-            assert_eq!(
-                search_axis_label(0., delta, 360., &boxes, &context),
-                (0, 0., 0., profile.axis_label)
-            );
-            let band_edge = CENTER - profile.band_outer - 1. + delta;
+            let band_edge = CENTER - profile.band_outer - 2. + delta;
             let bounds = ((band_edge - 28., top), (band_edge, bottom));
-            assert_eq!(axis_score(profile, bounds, 0, &[], &[], &[]), 0);
+            assert!(axis_fits(profile, bounds, 0, &[], &[], &[]));
         }
         let inside_band = ((left + 2., top), (right + 2., bottom));
-        assert_eq!(axis_score(profile, inside_band, 0, &[], &[], &[]), 1);
+        assert!(!axis_fits(profile, inside_band, 0, &[], &[], &[]));
     }
 
     #[test]
@@ -1857,15 +1856,10 @@ mod tests {
                     ),
                 })
                 .collect();
-            let boxes: Vec<_> = houses
-                .labels
-                .iter()
-                .map(|label| text_box(label.position, 28.0, 18.0))
-                .collect();
+            let boxes: Vec<_> = houses.labels.iter().map(houses::Label::bounds).collect();
             for (index, label) in houses.labels.iter().enumerate() {
-                assert_eq!(
-                    axis_score(profile, boxes[index], index, &boxes, &ticks, &fixed),
-                    0,
+                assert!(
+                    axis_fits(profile, boxes[index], index, &boxes, &ticks, &fixed),
                     "{name} {}",
                     label.name,
                 );
@@ -2083,11 +2077,7 @@ mod several_charts {
                 let result = layout(&chart, &crate::theme::NEOREGUL_GOLD);
                 let profile = Profile::new(density);
                 let compact = density == Density::Compact;
-                let (width, height, margin) = if compact {
-                    (28.0, 18.0, 4.0)
-                } else {
-                    (28.0, 18.0, 8.0)
-                };
+                let margin = if compact { 4.0 } else { 8.0 };
                 let left = CENTER - profile.side / 2.0 + margin;
                 let right = CENTER + profile.side / 2.0 - margin;
                 let mut labels = Vec::new();
@@ -2112,11 +2102,11 @@ mod several_charts {
                         assert!((radii[1] - (profile.band_outer + 8.0)).abs() < 1e-8);
                     }
                     for label in houses.labels.iter().filter(|label| label.axis) {
-                        let bounds = text_box(label.position, width, height);
+                        let bounds = label.bounds();
                         assert!(bounds.0 .0 >= left && bounds.1 .0 <= right);
                         assert!(bounds.0 .1 >= left && bounds.1 .1 <= right);
                         assert!(
-                            point_box_distance(result.center, &bounds) >= profile.band_outer + 1.0,
+                            point_box_distance(result.center, &bounds) >= profile.band_outer + 2.0,
                             "{name} {} at {:?}: distance {}, bounds {:?}",
                             label.name,
                             label.position,
@@ -2211,6 +2201,83 @@ mod several_charts {
     }
 
     #[test]
+    fn oversized_custom_marker_does_not_push_labels_off_canvas() {
+        let chart = parse("settings\ndensity compact\nend\nchart as A\nMC 17\nend").unwrap();
+        let mut theme = crate::theme::NEOREGUL_GOLD;
+        theme.mc_radius = 1000.;
+        let result = layout(&chart, &theme);
+        let profile = Profile::new(Density::Compact);
+        let labels = &result.rings[0].houses.as_ref().unwrap().labels;
+        assert_eq!(labels.len(), 2);
+        for label in labels {
+            assert!(profile.contains(label.bounds()));
+        }
+    }
+
+    #[test]
+    fn axis_labels_fit_at_every_degree_and_ring_count() {
+        for (density, name) in [(Density::Dense, "dense"), (Density::Compact, "compact")] {
+            let profile = Profile::new(density);
+            for degree in 0..360 {
+                let mut source = format!("settings\ndensity {name}\nlegend off\nend\n");
+                for (i, id) in ["A", "B", "C", "D"].into_iter().enumerate() {
+                    // Coincident axes put the first and last labels of a group under pressure.
+                    source.push_str(&format!(
+                        "chart as {id}\nASC {degree}\nMC {}\nend\n",
+                        (degree + 90) % 360
+                    ));
+                    let chart = parse(&source).unwrap();
+                    let result = layout(&chart, &crate::theme::NEOREGUL_GOLD);
+                    let houses = result
+                        .rings
+                        .iter()
+                        .filter_map(|r| r.houses.as_ref())
+                        .collect::<Vec<_>>();
+                    assert_eq!(houses.len(), i + 1);
+                    let mut placed = Vec::new();
+                    for house in &houses {
+                        assert_eq!(house.labels.len(), 4);
+                        for label in &house.labels {
+                            let bounds = label.bounds();
+                            let info = || {
+                                format!(
+                                    "{name} {} charts, {degree}° {} {bounds:?}",
+                                    i + 1,
+                                    label.name
+                                )
+                            };
+                            assert!(profile.contains(bounds), "{}", info());
+                            assert!(
+                                point_box_distance(result.center, &bounds)
+                                    >= profile.band_outer + 2. - EPS,
+                                "{}",
+                                info()
+                            );
+                            for line in houses.iter().flat_map(|h| &h.lines) {
+                                if let Some(AxisMarker::Arrow { tip, base: (a, b) }) = line.marker {
+                                    for edge in [(tip, a), (a, b), (b, tip)] {
+                                        assert!(
+                                            segment_box_distance(edge, &bounds) >= 1. - EPS,
+                                            "{}",
+                                            info()
+                                        );
+                                    }
+                                }
+                            }
+                            assert!(
+                                !placed.iter().any(|other| boxes_overlap(&bounds, other)),
+                                "{}",
+                                info()
+                            );
+                            placed.push(bounds);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn isolated_axes_stay_near_their_ticks_at_every_degree() {
         for density in [Density::Dense, Density::Compact] {
             let profile = Profile::new(density);
@@ -2245,11 +2312,7 @@ mod several_charts {
                         )
                     })
                     .collect();
-                let boxes: Vec<_> = houses
-                    .labels
-                    .iter()
-                    .map(|label| text_box(label.position, 28.0, 18.0))
-                    .collect();
+                let boxes: Vec<_> = houses.labels.iter().map(houses::Label::bounds).collect();
                 for (index, label) in houses.labels.iter().enumerate() {
                     let expected = if label.name == "Asc" {
                         f64::from(degree)
@@ -2259,9 +2322,8 @@ mod several_charts {
                     let difference = (label.longitude - expected).abs().rem_euclid(360.0);
                     let difference = difference.min(360.0 - difference);
                     assert!(difference <= 12.0, "{name} {degree}: {difference}");
-                    assert_eq!(
-                        axis_score(profile, boxes[index], index, &boxes, &ticks, &fixed),
-                        0,
+                    assert!(
+                        axis_fits(profile, boxes[index], index, &boxes, &ticks, &fixed),
                         "{name} {degree} {}",
                         label.name
                     );
