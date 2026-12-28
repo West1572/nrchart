@@ -127,7 +127,7 @@ fn project(targets: &[f64], gap: f64) -> Vec<f64> {
         let mut mean = target - i as f64 * gap;
         let mut count = 1;
         while let Some(&(n, prev)) = pools.last() {
-            if prev <= mean {
+            if prev <= mean + PLACEMENT_EPS {
                 break;
             }
             pools.pop();
@@ -165,7 +165,7 @@ pub(super) fn spread(
     let mut cut = 0;
     let mut largest = exact[0] + 360. - exact[exact.len() - 1];
     for (i, pair) in exact.windows(2).enumerate() {
-        if pair[1] - pair[0] > largest {
+        if pair[1] - pair[0] > largest + PLACEMENT_EPS {
             cut = i + 1;
             largest = pair[1] - pair[0];
         }
@@ -206,18 +206,19 @@ pub(super) fn spread(
                 .iter()
                 .enumerate()
                 .position(|(i, &p)| {
-                    let alone = (i == 0 || p - positions[i - 1] > gap + EPS)
-                        && (i + 1 == positions.len() || positions[i + 1] - p > gap + EPS);
+                    let alone = (i == 0 || p - positions[i - 1] > gap + PLACEMENT_EPS)
+                        && (i + 1 == positions.len() || positions[i + 1] - p > gap + PLACEMENT_EPS);
                     let boundary = if alone {
                         (limit(i, -1.) + limit(i, 1.)) / 2.
                     } else {
                         axis
                     };
-                    p >= boundary
+                    p >= boundary - PLACEMENT_EPS
                 })
                 .unwrap_or(positions.len());
-            if (split == 0 || positions[split - 1] <= limit(split - 1, -1.))
-                && (split == positions.len() || positions[split] >= limit(split, 1.))
+            if (split == 0 || positions[split - 1] <= limit(split - 1, -1.) + PLACEMENT_EPS)
+                && (split == positions.len()
+                    || positions[split] >= limit(split, 1.) - PLACEMENT_EPS)
             {
                 continue;
             }
@@ -234,11 +235,11 @@ pub(super) fn spread(
                     *p = p.max(bound + j as f64 * gap);
                 }
             }
-            if candidate[0] + 360. - candidate[candidate.len() - 1] >= gap
+            if candidate[0] + 360. - candidate[candidate.len() - 1] >= gap - PLACEMENT_EPS
                 && candidate
                     .iter()
                     .zip(&projected)
-                    .all(|(p, t)| (p - t).abs() <= gap)
+                    .all(|(p, t)| (p - t).abs() <= gap + PLACEMENT_EPS)
             {
                 positions = candidate;
             }
@@ -283,15 +284,15 @@ pub(super) fn annotate(
             x.hypot(y)
         })
         .fold(0., f64::max);
-    let steps = ring
+    let max_arc = ring
         .bodies
         .iter()
         .map(|body| arc(body).abs())
-        .fold(1., f64::max)
-        .ceil() as usize;
+        .fold(1., f64::max);
+    let steps = (max_arc - PLACEMENT_EPS).ceil() as usize;
     for (body, &((l, t), (r, b))) in ring.bodies.iter_mut().zip(&boxes) {
         let delta = arc(body);
-        body.draw_pointer = delta.abs().to_radians() * ring.glyph_radius > 3.;
+        body.draw_pointer = delta.abs().to_radians() * ring.glyph_radius > 3. + PLACEMENT_EPS;
         if !body.draw_pointer {
             continue;
         }
@@ -310,9 +311,9 @@ pub(super) fn annotate(
             (y - CENTER) / ring.glyph_radius,
         );
         let edge = |d: f64, lo: f64, hi: f64| {
-            if d < 0. {
+            if d < -PLACEMENT_EPS {
                 lo / d
-            } else if d > 0. {
+            } else if d > PLACEMENT_EPS {
                 hi / d
             } else {
                 f64::INFINITY
@@ -343,13 +344,13 @@ pub(super) fn annotate(
                     .houses
                     .iter()
                     .flat_map(|h| &h.lines)
-                    .any(|line| segment_box_distance(line.segment, &bounds) < 1.)
+                    .any(|line| segment_box_distance(line.segment, &bounds) < 1. - PLACEMENT_EPS)
                 && !occupied.iter().any(|other| boxes_overlap(other, &bounds))
                 && !ring
                     .bodies
                     .iter()
                     .flat_map(BodyLayout::pointer_segments)
-                    .any(|line| segment_box_distance(line, &bounds) < 1.)
+                    .any(|line| segment_box_distance(line, &bounds) < 1. - PLACEMENT_EPS)
             {
                 ring.bodies[i].retrograde = Some(at);
                 occupied.push(bounds);
@@ -482,6 +483,32 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn pointer_threshold_is_stable_under_roundoff() {
+        let theme = Theme {
+            planet_scale: 0.20,
+            ..NEOREGUL_GOLD
+        };
+        let chart = parse("chart as A\nSUN 0\nLUN 0\nend\nchart as B\nend").unwrap();
+        let radius = layout(&chart, &theme).rings[0].glyph_radius;
+        let gap = spacing(
+            &chart.wheels[0].placements.iter().collect::<Vec<_>>(),
+            Density::Dense,
+            &theme,
+        );
+        for delta in [-1e-9, 0., 1e-9, 1e-6] {
+            // PAVA divides the missing spacing equally between these bodies.
+            let angle = ((gap - 2. * (3. + delta)) / radius).to_degrees();
+            let chart = parse(&format!(
+                "chart as A\nSUN 0\nLUN {angle}\nend\nchart as B\nend"
+            ))
+            .unwrap();
+            for body in &layout(&chart, &theme).rings[0].bodies {
+                assert_eq!(body.draw_pointer, delta == 1e-6);
             }
         }
     }

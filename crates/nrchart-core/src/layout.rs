@@ -361,6 +361,10 @@ fn display_labels(chart: &Chart) -> bool {
     chart.wheels[0].effective_display(&chart.settings).labels
 }
 
+// Treat tangencies and near-equal costs alike across math libraries.
+// This tolerance is for placement only, never for comparing source longitudes.
+const PLACEMENT_EPS: f64 = 1e-8;
+
 struct AxisItem {
     ring: usize,
     label: usize,
@@ -433,7 +437,7 @@ fn spread_axis_labels(
             items[index + 1].exact
         };
         let gap = next - items[index].exact;
-        if gap > largest_gap {
+        if gap > largest_gap + PLACEMENT_EPS {
             largest_gap = gap;
             start = (index + 1) % items.len();
         }
@@ -443,7 +447,7 @@ fn spread_axis_labels(
     let mut previous = None;
     for item in &mut items {
         let mut value = item.exact + turn;
-        if previous.is_some_and(|previous| value < previous - EPS) {
+        if previous.is_some_and(|previous| value < previous - PLACEMENT_EPS) {
             turn += 360.0;
             value += 360.0;
         }
@@ -485,7 +489,7 @@ fn spread_axis_labels(
         label.position = position;
         let angular = (item.display - item.exact).abs().to_radians() * profile.axis_label;
         let radial = item.radius - profile.axis_label;
-        if angular.hypot(radial) > 28.0 {
+        if angular.hypot(radial) > 28.0 + PLACEMENT_EPS {
             label.leader = Some((
                 wheel.point(profile.band_outer + 8.0, item.exact),
                 wheel.point(item.radius - 16.0, item.display),
@@ -513,12 +517,17 @@ fn axis_score(
     let left = CENTER - profile.side / 2.0 + margin;
     let right = CENTER + profile.side / 2.0 - margin;
     let mut score = usize::from(
-        bounds.0 .0 < left || bounds.1 .0 > right || bounds.0 .1 < left || bounds.1 .1 > right,
+        bounds.0 .0 < left - PLACEMENT_EPS
+            || bounds.1 .0 > right + PLACEMENT_EPS
+            || bounds.0 .1 < left - PLACEMENT_EPS
+            || bounds.1 .1 > right + PLACEMENT_EPS,
     );
-    score += usize::from(point_box_distance((CENTER, CENTER), &bounds) < profile.band_outer + 1.0);
+    score += usize::from(
+        point_box_distance((CENTER, CENTER), &bounds) < profile.band_outer + 1.0 - PLACEMENT_EPS,
+    );
     score += ticks
         .iter()
-        .filter(|&&segment| segment_box_distance(segment, &bounds) < 2.0)
+        .filter(|&&segment| segment_box_distance(segment, &bounds) < 2.0 - PLACEMENT_EPS)
         .count();
     score += fixed
         .iter()
@@ -557,12 +566,12 @@ fn search_axis_label(
     for step in 0..=1440 {
         let offset = ((step + 1) / 2) as f64 / 4.0;
         let display = exact + if step % 2 == 1 { -offset } else { offset };
-        if display < lower - EPS || display > upper + EPS {
+        if display < lower - PLACEMENT_EPS || display > upper + PLACEMENT_EPS {
             continue;
         }
         let angular = offset.to_radians() * profile.axis_label;
         if best.is_some_and(|(score, distance, _, _): (usize, f64, f64, f64)| {
-            score == 0 && angular > distance
+            score == 0 && angular > distance + PLACEMENT_EPS
         }) {
             break;
         }
@@ -571,7 +580,7 @@ fn search_axis_label(
             let radius = profile.axis_label + radial;
             let distance = angular.hypot(radial);
             if best.is_some_and(|(score, best_distance, _, _): (usize, f64, f64, f64)| {
-                score == 0 && distance > best_distance
+                score == 0 && distance > best_distance + PLACEMENT_EPS
             }) {
                 break;
             }
@@ -579,7 +588,8 @@ fn search_axis_label(
             let score = axis_score(profile, bounds, boxes.len(), boxes, ticks, fixed);
             let replace = best.is_none_or(
                 |(best_score, best_distance, _, _): (usize, f64, f64, f64)| {
-                    score < best_score || (score == best_score && distance < best_distance)
+                    score < best_score
+                        || (score == best_score && distance < best_distance - PLACEMENT_EPS)
                 },
             );
             if replace {
@@ -604,8 +614,8 @@ fn segment_box_distance((from, to): Segment, bounds: &TextBox) -> f64 {
         (-dy, from.1 - bounds.0 .1),
         (dy, bounds.1 .1 - from.1),
     ] {
-        if p.abs() <= EPS {
-            if q < 0.0 {
+        if p.abs() <= PLACEMENT_EPS {
+            if q < -PLACEMENT_EPS {
                 intersects = false;
                 break;
             }
@@ -618,7 +628,7 @@ fn segment_box_distance((from, to): Segment, bounds: &TextBox) -> f64 {
             leave = leave.min(ratio);
         }
     }
-    if intersects && enter <= leave {
+    if intersects && enter <= leave + PLACEMENT_EPS {
         return 0.0;
     }
     point_box_distance(from, bounds)
@@ -778,7 +788,9 @@ impl<'a> Ring<'a> {
             .houses
             .iter()
             .flat_map(|h| &h.lines)
-            .filter(|line| distance_to_segment(p, line.segment) < self.number_size + 3.0)
+            .filter(|line| {
+                distance_to_segment(p, line.segment) < self.number_size + 3.0 - PLACEMENT_EPS
+            })
             .count();
         conflicts += self
             .houses
@@ -787,30 +799,31 @@ impl<'a> Ring<'a> {
             .filter(|label| {
                 !label.axis
                     && (p.0 - label.position.0).hypot(p.1 - label.position.1)
-                        < self.number_size + 9.0
+                        < self.number_size + 9.0 - PLACEMENT_EPS
             })
             .count();
-        conflicts +=
-            self.bodies
-                .iter()
-                .map(|body| {
-                    usize::from(if body.degrees {
-                        (p.0 - body.glyph.0).hypot(p.1 - body.glyph.1)
-                            < self.number_size + 50.0 * theme.planet_scale + 2.0
-                    } else {
-                        point_box_distance(p, &body.glyph_footprint(theme)) < self.number_size + 1.0
-                    }) + usize::from(body.pointer_distance(p) < self.number_size + 4.0)
-                        + usize::from(body.label.is_some_and(|(x, y)| {
-                            (p.0 - x).hypot(p.1 - y) < self.number_size + 13.0
-                        }))
-                        + usize::from(
-                            body.degrees
-                                && body.retrograde.is_some_and(|(x, y)| {
-                                    (p.0 - x).hypot(p.1 - y) < self.number_size + 6.0
-                                }),
-                        )
-                })
-                .sum::<usize>();
+        conflicts += self
+            .bodies
+            .iter()
+            .map(|body| {
+                usize::from(if body.degrees {
+                    (p.0 - body.glyph.0).hypot(p.1 - body.glyph.1)
+                        < self.number_size + 50.0 * theme.planet_scale + 2.0 - PLACEMENT_EPS
+                } else {
+                    point_box_distance(p, &body.glyph_footprint(theme))
+                        < self.number_size + 1.0 - PLACEMENT_EPS
+                }) + usize::from(body.pointer_distance(p) < self.number_size + 4.0 - PLACEMENT_EPS)
+                    + usize::from(body.label.is_some_and(|(x, y)| {
+                        (p.0 - x).hypot(p.1 - y) < self.number_size + 13.0 - PLACEMENT_EPS
+                    }))
+                    + usize::from(
+                        body.degrees
+                            && body.retrograde.is_some_and(|(x, y)| {
+                                (p.0 - x).hypot(p.1 - y) < self.number_size + 6.0 - PLACEMENT_EPS
+                            }),
+                    )
+            })
+            .sum::<usize>();
         conflicts
     }
 
@@ -866,7 +879,7 @@ impl<'a> Ring<'a> {
             || houses
                 .lines
                 .iter()
-                .any(|line| segment_box_distance(line.segment, &own) < 1.0)
+                .any(|line| segment_box_distance(line.segment, &own) < 1.0 - PLACEMENT_EPS)
             || self
                 .body_boxes(theme)
                 .iter()
@@ -892,7 +905,7 @@ impl<'a> Ring<'a> {
             boxes_overlap(&body.glyph_footprint(theme), &own)
                 || body
                     .pointer_segments()
-                    .any(|line| segment_box_distance(line, &own) < 1.0)
+                    .any(|line| segment_box_distance(line, &own) < 1.0 - PLACEMENT_EPS)
         })
     }
 }
@@ -904,7 +917,10 @@ fn text_box((x, y): Point, width: f64, height: f64) -> TextBox {
 }
 
 fn boxes_overlap(a: &TextBox, b: &TextBox) -> bool {
-    a.0 .0 < b.1 .0 && a.1 .0 > b.0 .0 && a.0 .1 < b.1 .1 && a.1 .1 > b.0 .1
+    a.0 .0 < b.1 .0 - PLACEMENT_EPS
+        && a.1 .0 > b.0 .0 + PLACEMENT_EPS
+        && a.0 .1 < b.1 .1 - PLACEMENT_EPS
+        && a.1 .1 > b.0 .1 + PLACEMENT_EPS
 }
 
 fn point_box_distance((x, y): Point, ((left, top), (right, bottom)): &TextBox) -> f64 {
@@ -918,7 +934,7 @@ fn ring_contains_text(((left, top), (right, bottom)): TextBox, inner: f64, outer
         .into_iter()
         .all(|(x, y)| {
             let radius = (x - CENTER).hypot(y - CENTER);
-            radius >= inner && radius <= outer
+            radius >= inner - PLACEMENT_EPS && radius <= outer + PLACEMENT_EPS
         })
 }
 
@@ -953,7 +969,8 @@ fn place_ring_numbers(rings: &mut [Ring], theme: &Theme) {
         .find(|&angle| {
             rings.iter().all(|r| {
                 r.houses.iter().flat_map(|h| &h.lines).all(|line| {
-                    distance_to_segment(r.number_at(angle), line.segment) > r.number_size + 6.
+                    distance_to_segment(r.number_at(angle), line.segment)
+                        > r.number_size + 6. + PLACEMENT_EPS
                 }) && r.number_fits(angle, theme)
             })
         })
@@ -996,7 +1013,7 @@ fn place_ring_numbers(rings: &mut [Ring], theme: &Theme) {
                 houses.labels.retain(|label| {
                     label.axis
                         || (badge.0 - label.position.0).hypot(badge.1 - label.position.1)
-                            >= ring.number_size + 9.0
+                            >= ring.number_size + 9.0 - PLACEMENT_EPS
                 });
             }
             angle = directions()
@@ -1772,18 +1789,54 @@ mod tests {
     }
 
     #[test]
+    fn axis_placement_is_stable_at_tangencies() {
+        let profile = Profile::new(Density::Dense);
+        let wheel = WheelLayout::DEFAULT;
+        // At zero degrees the left edge is exactly on the canvas margin.
+        let (_, ((left, top), (right, bottom))) = axis_bounds(&wheel, profile.axis_label, 0.);
+        for delta in [-1e-9, 0., 1e-9] {
+            let ticks = [((right + 2. + delta, top), (right + 2. + delta, bottom))];
+            let fixed = [((left, bottom + delta), (right, bottom + 20.))];
+            let boxes = [((left, top - 20.), (right, top + delta))];
+            let context = AxisContext {
+                wheel: &wheel,
+                profile,
+                ticks: &ticks,
+                fixed: &fixed,
+            };
+            let shifted = ((left + delta, top), (right + delta, bottom));
+            assert_eq!(
+                axis_score(profile, shifted, boxes.len(), &boxes, &ticks, &fixed),
+                0
+            );
+            assert_eq!(
+                search_axis_label(0., delta, 360., &boxes, &context),
+                (0, 0., 0., profile.axis_label)
+            );
+            let band_edge = CENTER - profile.band_outer - 1. + delta;
+            let bounds = ((band_edge - 28., top), (band_edge, bottom));
+            assert_eq!(axis_score(profile, bounds, 0, &[], &[], &[]), 0);
+        }
+        let inside_band = ((left + 2., top), (right + 2., bottom));
+        assert_eq!(axis_score(profile, inside_band, 0, &[], &[], &[]), 1);
+    }
+
+    #[test]
     fn single_density_house_labels_fit_lines_markers_band_and_canvas() {
         for density in [Density::Dense, Density::Compact] {
             let (name, profile) = match density {
                 Density::Dense => ("dense", Profile::new(density)),
                 Density::Compact => ("compact", Profile::new(density)),
             };
+            // Match the keyword independently of the checkout's line endings.
             let source = include_str!("../../../examples/houses.nrchart").replacen(
-                "settings\n",
-                &format!("settings\ndensity {name}\nlegend off\n"),
+                "settings",
+                &format!("settings\ndensity {name}\nlegend off"),
                 1,
             );
             let chart = parse(&source).unwrap();
+            assert_eq!(chart.settings.density, Some(density));
+            assert_eq!(chart.settings.legend, Some(false));
             let result = layout(&chart, &NEOREGUL_GOLD);
             let houses = result.rings[0].houses.as_ref().unwrap();
             assert_eq!(houses.labels.len(), 12);
