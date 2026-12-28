@@ -99,8 +99,8 @@ fn unnumbered_charts_take_the_lowest_free_numbers() {
 fn legend_changes_only_the_canvas() {
     let on = render(&charts(2, "dense", "on")).unwrap();
     let off = render(&charts(2, "dense", "off")).unwrap();
-    assert!(on.contains("viewBox=\"-84 -84 768 828\" width=\"768\" height=\"828\""));
-    assert!(off.contains("viewBox=\"-84 -84 768 768\" width=\"768\" height=\"768\""));
+    assert!(on.contains("viewBox=\"-110 -110 820 880\" width=\"820\" height=\"880\""));
+    assert!(off.contains("viewBox=\"-110 -110 820 820\" width=\"820\" height=\"820\""));
     assert!(on.contains("id=\"legend\""));
     assert!(!off.contains("id=\"legend\""));
     for element in ["r=\"346\"", "r=\"302\"", "r=\"168\""] {
@@ -239,5 +239,15 @@ fn house_and_axis_text_uses_natural_width() {
                 .any(|line| line.contains("textLength") && line.contains("20°00′")));
             source.push_str("\nchart as B\nend");
         }
+    }
+}
+
+#[test]
+fn multi_chart_canvas_respects_density_limits() {
+    for count in [2, 4] {
+        let dense = render(&charts(count, "dense", "off")).unwrap();
+        let compact = render(&charts(count, "compact", "off")).unwrap();
+        assert!(dense.contains("viewBox=\"-110 -110 820 820\" width=\"820\" height=\"820\""));
+        assert!(compact.contains("viewBox=\"20 20 560 560\" width=\"560\" height=\"560\""));
     }
 }

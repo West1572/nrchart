@@ -9,6 +9,13 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Lengthen multi-chart axis marks and keep their labels clear of marks and each other.
+- Keep neighboring single-chart retrograde markers on a common side and draw multi-chart retrograde markers all together or omit them for the entire ring.
+
+## [0.8.1] - 2026-12-28
+
+### Fixed
+
 - Draw axis and house labels at their natural width in dense and compact charts. Reserve room for raised degrees, the zodiac band, arrows and the canvas edges.
 - Report out-of-range chart numbers with the setting's origin when `ChartBuilder::build` validates the chart.
 
