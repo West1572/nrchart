@@ -217,3 +217,27 @@ fn ten_planets_per_sign_in_four_charts_always_render_deterministically() {
         assert!(first.contains(&format!("id=\"planets-{number}\"")));
     }
 }
+
+#[test]
+fn house_and_axis_text_uses_natural_width() {
+    for density in ["dense", "compact"] {
+        let mut source = format!("settings\ndensity {density}\ndegrees on\nend\nchart as A\nASC 16\nMC 107\nH1 0\nH2 30\nH3 60\nH4 90\nH5 120\nH6 150\nSUN 230\nend");
+        for _ in 0..2 {
+            let svg = render(&source).unwrap();
+            for label in ["Asc", "Dsc", "MC", "IC", "II"] {
+                let line = svg
+                    .lines()
+                    .find(|line| line.contains(&format!(">{label}<")))
+                    .unwrap();
+                assert!(
+                    !line.contains("textLength") && !line.contains("lengthAdjust"),
+                    "{line}"
+                );
+            }
+            assert!(svg
+                .lines()
+                .any(|line| line.contains("textLength") && line.contains("20°00′")));
+            source.push_str("\nchart as B\nend");
+        }
+    }
+}

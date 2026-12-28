@@ -9,6 +9,22 @@ fn lon(value: &str) -> Longitude {
 }
 
 #[test]
+fn chart_number_errors_keep_the_setting_origin() {
+    for number in [0, 5, u8::MAX] {
+        let mut builder = ChartBuilder::new();
+        builder
+            .wheel(Some("a"), None, Origin(1))
+            .setting(WheelSetting::Number(number), Origin(42));
+        let errors = builder.build().unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].kind, ErrorKind::InvalidNumber(number));
+        assert_eq!(errors[0].wheel.as_deref(), Some("A"));
+        assert_eq!(errors[0].origin, Origin(42));
+        assert_eq!(errors[0].part, Part::Value);
+    }
+}
+
+#[test]
 fn independent_errors_keep_their_origins_and_parts() {
     let mut b = ChartBuilder::new();
     b.setting(

@@ -7,6 +7,13 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Draw axis and house labels at their natural width in dense and compact charts. Reserve room for raised degrees, the zodiac band, arrows and the canvas edges.
+- Report out-of-range chart numbers with the setting's origin when `ChartBuilder::build` validates the chart.
+
+## [0.8.0] - 2026-12-28
+
 ### Added
 
 - Language v0.6 adds `density dense|compact`, `legend on|off`, per-chart `number 1|2|3|4`, `cusp-degrees`, `retrograde`, `degrees`, and settings-only `aspect-numbers`. Unnumbered charts receive the lowest free numbers in source order; explicit accents override number-based theme colours.
@@ -170,7 +177,8 @@ NRChart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - WebAssembly package for browser use.
 - Conformance suite with example inputs and expected SVGs.
 
-[Unreleased]: https://github.com/West1572/nrchart/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/West1572/nrchart/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/West1572/nrchart/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/West1572/nrchart/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/West1572/nrchart/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/West1572/nrchart/compare/v0.5.0...v0.6.0

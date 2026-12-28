@@ -135,6 +135,8 @@ pub enum ErrorKind {
     InvalidCanvas,
     /// Invalid ring colour.
     InvalidAccent,
+    /// Ring number outside 1 through 4.
+    InvalidNumber(u8),
     /// Two charts declared the same ring number.
     DuplicateNumber {
         /// Repeated number.
@@ -261,6 +263,7 @@ impl fmt::Display for BuildError {
             InvalidAccent => {
                 f.write_str("ring colour requires six hexadecimal digits after a hash")
             }
+            InvalidNumber(_) => f.write_str("chart number must be between 1 and 4"),
             DuplicateNumber { number, first } => {
                 write!(
                     f,

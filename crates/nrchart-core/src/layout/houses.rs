@@ -44,6 +44,49 @@ pub(crate) struct Label {
     pub axis: bool,
 }
 
+// Conservative advances in viewBox units at the fixed 10-unit density
+// font size. The name and its raised digits share one middle anchor.
+#[derive(Clone, Copy)]
+pub(super) struct LabelMetrics {
+    pub width: f64,
+    pub ascent: f64,
+}
+
+impl Label {
+    pub(super) fn metrics(&self) -> LabelMetrics {
+        let name_width: f64 = self
+            .name
+            .chars()
+            .map(|c| match c {
+                'A' | 'V' | 'X' => 7.1,
+                's' => 5.4,
+                'c' => 5.7,
+                'D' => 7.6,
+                'M' => 9.4,
+                'I' => 3.2,
+                'C' => 7.7,
+                _ => unreachable!("unknown house or axis letter"),
+            })
+            .sum();
+        let digits = self
+            .degree
+            .map_or(0, |degree| if degree < 10 { 1 } else { 2 });
+        LabelMetrics {
+            width: name_width + 6.6 * f64::from(digits),
+            ascent: if self.degree.is_some() { 14. } else { 9. },
+        }
+    }
+
+    pub(super) fn touches_badge(&self, center: Point, radius: f64) -> bool {
+        super::point_box_distance(center, &self.bounds()) < radius + 2. - super::PLACEMENT_EPS
+    }
+
+    pub(super) fn bounds(&self) -> super::TextBox {
+        let metrics = self.metrics();
+        super::text_box(self.position, metrics.width, metrics.ascent)
+    }
+}
+
 impl HouseLayout {
     /// Padding for a full set of houses and axes, whether or not they are drawn.
     pub(super) fn frame(labels: bool) -> f64 {
